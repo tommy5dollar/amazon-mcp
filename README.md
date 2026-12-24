@@ -1,74 +1,31 @@
 # Amazon UK MCP
 
-A local MCP server for comparing Amazon UK products. Search returns structured product cards, and an ASIN lookup reads the selected offer, specifications, and available media links. CamelCamelCamel price summaries are included when available.
+Local Amazon UK search and product lookups, with price history when available. This is an unofficial project. See the [Amazon UK Conditions of Use](https://digprjsurvey.amazon.co.uk/csad/help/node/GLSBYFE9MGKKQXXM) before using automated access.
 
-This is an unofficial project. See the [Amazon UK Conditions of Use](https://digprjsurvey.amazon.co.uk/csad/help/node/GLSBYFE9MGKKQXXM) and the relevant provider terms before using automated access.
+## Instructions for the setup agent
 
-## Prerequisites
-
-- macOS or Windows. The interactive Chrome approval flow has been tested on Windows.
-- Node.js 20 or newer and npm.
-- Google Chrome 144 or newer for attaching to an existing browser.
-- Claude Code, Claude Desktop, or another MCP client that supports local stdio servers.
-
-## Install
-
-Clone the repository and install the locked dependencies.
+1. Check that Node.js 20 or newer, npm, the Claude Code CLI, and Google Chrome 144 or newer are installed. Use macOS or Windows. Help the user install any missing prerequisites.
+2. Find the existing checkout or clone the repository. Install dependencies from its root.
+3. Check `claude mcp get amazon-uk`. Reuse an existing registration if it points to this checkout. Otherwise register the server in user scope with absolute paths to Node and the entry point.
 
 ```bash
 git clone https://github.com/tommy5dollar/amazon-uk-mcp.git
 cd amazon-uk-mcp
 npm ci
-```
-
-## Connect Claude
-
-Enable remote debugging in Chrome at `chrome://inspect/#remote-debugging`. Chrome will ask for approval on the first Amazon tool call.
-
-### Claude Code
-
-From the repository directory, register the server for the CLI and the Code tab in Claude Desktop.
-
-```bash
 claude mcp add --transport stdio --scope user amazon-uk -- "$(command -v node)" "$PWD/src/server.js"
 ```
 
-Start a new Code session after registering. The command saves absolute paths so Claude can launch the server from another directory. [Claude Code desktop setup](https://code.claude.com/docs/en/desktop#shared-configuration)
+If using PowerShell, resolve Node with `(Get-Command node.exe).Source` and use the absolute path to `src/server.js` for the server argument. Local Claude Code sessions and the Code tab in Claude Desktop share this registration. [Claude Code desktop setup](https://code.claude.com/docs/en/desktop#shared-configuration)
 
-### Claude Desktop chat
-
-Open **Settings → Developer → Edit Config** and merge this entry into `mcpServers`. Substitute the absolute paths from `command -v node` and your checkout. On Windows, use the full path to `node.exe` if Claude cannot find `node`. Restart Claude Desktop after saving.
-
-```json
-{
-  "mcpServers": {
-    "amazon-uk": {
-      "command": "/absolute/path/to/node",
-      "args": ["/absolute/path/to/amazon-uk-mcp/src/server.js"]
-    }
-  }
-}
-```
-
-The server opens a dedicated Amazon tab and shares the attached Chrome profile’s session. Use a dedicated Chrome profile to isolate it from other browsing. If Amazon requests verification, complete it in the visible tab and repeat the tool call.
-
-For an isolated headless session, set `AMAZON_CHROME_MODE=headless` using `--env` before `--` in the CLI command or add `"env": { "AMAZON_CHROME_MODE": "headless" }` to the JSON entry.
+4. Have the user open Chrome, visit `chrome://inspect/#remote-debugging`, and enable remote debugging. The MCP uses the active Chrome profile and opens its own Amazon tab.
+5. Start a fresh Claude Code session so it loads the tool. Run the search example below and have the user approve Chrome’s debugging prompt when it appears. If Amazon asks for verification, have the user complete it in the Amazon tab and retry.
+6. Confirm that a search returns results. The local worker starts automatically and keeps the approved Chrome connection across Claude sessions. A Chrome or worker restart can require approval again.
 
 ## Try it
 
 - Search Amazon for kitchen scales
 - tell me the price history for {amazon_url}
 
-## Local worker
+## Stop or update
 
-Attached mode starts an authenticated loopback worker on demand. It holds the approved Chrome connection and one Amazon tab across client sessions. After a reboot, the first tool call starts the worker again. Chrome can prompt again whenever the connection is re-established.
-
-The worker listens on `127.0.0.1:39271` and stores its local authentication token in `~/AmazonUkMcp` on macOS or `%LOCALAPPDATA%\AmazonUkMcp` on Windows. Keep that directory private. The worker exposes the Amazon MCP tools.
-
-Stop the worker from the project directory when you want to disconnect it or reload its code after an update:
-
-```bash
-node src/server.js --stop
-```
-
-The Amazon tab stays open. Reconnect or restart the MCP client after stopping the worker.
+Run `node src/server.js --stop` from the checkout to stop the worker, then reconnect Claude Code. Do this after updating the code so the next tool call starts the new worker.

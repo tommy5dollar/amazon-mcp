@@ -61,7 +61,8 @@ For an isolated headless session, set `AMAZON_CHROME_MODE=headless` using `--env
 | `amazon_search` | `query`, optional `limit` and zero-based `offset` | First-page results with ASIN, brand, name, tagline, price, voucher price, rating, ratings count, delivery text, and sponsored status |
 | `amazon_product_details` | `asin` | Selected offer, seller, dispatcher, condition, availability, delivery, ratings, variants, feature bullets, description, labelled specs, and available media references |
 
-> Search Amazon for kitchen scales
+- Search Amazon for kitchen scales
+- tell me the price history for {amazon_url}
 
 Search returns all usable cards from the first page by default. Use `nextOffset` to request the next slice of that page. Amazon can reorder results between requests. Ambiguous card prices appear in `priceOptions`, and explicitly labelled voucher prices appear in `voucherPrice`. Delivery estimates reflect the active Chrome session and can change at checkout.
 

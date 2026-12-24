@@ -54,19 +54,10 @@ The server opens a dedicated Amazon tab and shares the attached Chrome profileâ€
 
 For an isolated headless session, set `AMAZON_CHROME_MODE=headless` using `--env` before `--` in the CLI command or add `"env": { "AMAZON_CHROME_MODE": "headless" }` to the JSON entry.
 
-## Tools
-
-| Tool | Inputs | Returns |
-| --- | --- | --- |
-| `amazon_search` | `query`, optional `limit` and zero-based `offset` | First-page results with ASIN, brand, name, tagline, price, voucher price, rating, ratings count, delivery text, and sponsored status |
-| `amazon_product_details` | `asin` | Selected offer, seller, dispatcher, condition, availability, delivery, ratings, variants, feature bullets, description, labelled specs, and available media references |
+## Try it
 
 - Search Amazon for kitchen scales
 - tell me the price history for {amazon_url}
-
-Search returns all usable cards from the first page by default. Use `nextOffset` to request the next slice of that page. Amazon can reorder results between requests. Ambiguous card prices appear in `priceOptions`, and explicitly labelled voucher prices appear in `voucherPrice`. Delivery estimates reflect the active Chrome session and can change at checkout.
-
-Product Information preserves Amazonâ€™s section headings and label/value rows. Product media consists of links and available metadata. When CamelCamelCamel returns usable history, `priceHistory` identifies the source, offer type, and recorded dates. A failed history lookup still returns the Amazon listing details.
 
 ## Local worker
 

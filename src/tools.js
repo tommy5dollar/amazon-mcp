@@ -37,7 +37,7 @@ async function resultOf(operation) {
 }
 
 export function createServer(amazon, defaultMarketplace = configuredMarketplace()) {
-  const server = new McpServer({ name: 'amazon-uk', version: '1.0.0' });
+  const server = new McpServer({ name: 'amazon-mcp', version: '1.0.0' });
 
   server.registerTool('amazon_search', {
     description: 'Search the first results page on Amazon. The configured default is ' + defaultMarketplace.domain + '. Choose limit and offset to return a slice.',

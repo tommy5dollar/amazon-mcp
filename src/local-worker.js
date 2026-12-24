@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer, connect } from 'node:net';
 import { homedir } from 'node:os';
@@ -10,8 +11,15 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 const host = '127.0.0.1';
 const port = Number(process.env.AMAZON_MCP_PORT ?? 39271);
-const stateDir = process.env.AMAZON_MCP_STATE_DIR
-  ?? join(process.env.LOCALAPPDATA ?? homedir(), 'AmazonUkMcp');
+const stateRoot = process.env.LOCALAPPDATA
+  ?? (process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support') : homedir());
+const newStateDir = join(stateRoot, 'AmazonMcp');
+const legacyStateDir = join(process.env.LOCALAPPDATA ?? homedir(), 'AmazonUkMcp');
+// Continue using the existing token when upgrading an active or installed worker.
+const stateDir = process.env.AMAZON_MCP_STATE_DIR ?? (
+  !existsSync(join(newStateDir, 'worker-token')) && existsSync(join(legacyStateDir, 'worker-token'))
+    ? legacyStateDir : newStateDir
+);
 const tokenPath = join(stateDir, 'worker-token');
 
 async function token() {

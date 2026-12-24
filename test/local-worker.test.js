@@ -40,6 +40,7 @@ test('reuses the worker after disconnect and rejects unauthenticated clients', {
       command: process.execPath, args: [entrypoint], env: { ...env, AMAZON_MARKETPLACE: marketplace },
     }));
     try {
+      assert.equal(client.getServerVersion()?.name, 'amazon-mcp');
       const { tools } = await client.listTools();
       assert.deepEqual(tools.map(tool => tool.name).sort(), ['amazon_product_details', 'amazon_search']);
       assert.ok(tools.find(tool => tool.name === 'amazon_search').description.includes(domain));

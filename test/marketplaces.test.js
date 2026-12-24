@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../src/tools.js';
@@ -81,4 +82,14 @@ test('price history uses the matching marketplace and skips unsupported hosts', 
   assert.equal(await lookupPriceHistory(page, 'B0047BIWSK', marketplaces.US), null);
   assert.equal(await lookupPriceHistory(page, 'B0047BIWSK', marketplaces.DE), null);
   assert.deepEqual(urls, ['https://camelcamelcamel.com/product/B0047BIWSK']);
+});
+
+test('the setup guide lists every supported marketplace with its country code', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+  const rows = [...readme.matchAll(/\| [^|\r\n]+ · `([^`]+)` \| `([A-Z]{2})` \|/g)]
+    .map(([, domain, code]) => [code, domain]);
+  assert.equal(rows.length, Object.keys(marketplaces).length);
+  assert.deepEqual(Object.fromEntries(rows), Object.fromEntries(
+    Object.values(marketplaces).map(({ code, domain }) => [code, domain]),
+  ));
 });

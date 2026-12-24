@@ -45,24 +45,29 @@ test('keeps offer fields scoped to the selected offer and media in separate grou
   try {
     const page = await browser.newPage();
     await page.route('**/*', route => route.abort());
-    await page.setContent([
-      '<h1 id="productTitle">Test listing</h1>',
-      '<div id="buyBoxAccordion">',
-      '<div id="usedAccordionRow" data-a-accordion-row-name="used"><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">£2.18</span></span></div>',
-      '<div id="merchantInfoFeature_feature_div">Sold by Used Store</div><div id="availability">Out of stock</div></div>',
-      '<div class="a-accordion-active" data-a-accordion-row-name="new"><div>Buy New</div><div id="desktop_qualifiedBuyBox">',
-      '<div id="corePriceDisplay_desktop_feature_div"><span class="a-price"><span class="a-offscreen">£8.35</span></span></div>',
-      '<div id="merchantInfoFeature_feature_div" hidden>Sold by <span>Book Shop</span></div>',
-      '<div id="fulfillerInfoFeature_feature_div">Dispatches from <span>Amazon</span></div>',
-      '<div id="availability"><span>In stock</span></div>',
-      '<div id="mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE_LARGE">£1.50 delivery Friday Details</div>',
-      '<div id="couponFeature">Voucher price £7.35</div></div></div></div>',
-      '<div id="aplus_feature_div"><div><h2>From the manufacturer</h2><div>Designed for the workshop.',
-      '<img src="https://m.media-amazon.com/images/I/manufacturer.jpg"></div></div></div>',
-      '<div id="ive-videos-for-this-product-widget_feature_div">',
-      '<span class="example_vseProfileDescriptor_x" aria-label="Video description"></span><video></video>',
-      '<a href="https://www.amazon.co.uk/vdp/example"><img src="https://m.media-amazon.com/images/I/poster.jpg" alt="Product demo"></a></div>',
-    ].join(''));
+    const productUrl = 'https://www.amazon.de/dp/B0047BIWSK';
+    await page.route(productUrl, route => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: [
+        '<h1 id="productTitle">Test listing</h1>',
+        '<div id="buyBoxAccordion">',
+        '<div id="usedAccordionRow" data-a-accordion-row-name="used"><div id="corePrice_feature_div"><span class="a-price"><span class="a-offscreen">£2.18</span></span></div>',
+        '<div id="merchantInfoFeature_feature_div">Sold by Used Store</div><div id="availability">Out of stock</div></div>',
+        '<div class="a-accordion-active" data-a-accordion-row-name="new"><div>Buy New</div><div id="desktop_qualifiedBuyBox">',
+        '<div id="corePriceDisplay_desktop_feature_div"><span class="a-price"><span class="a-offscreen">£8.35</span></span></div>',
+        '<div id="merchantInfoFeature_feature_div" hidden>Sold by <span>Book Shop</span></div>',
+        '<div id="fulfillerInfoFeature_feature_div">Dispatches from <span>Amazon</span></div>',
+        '<div id="availability"><span>In stock</span></div>',
+        '<div id="mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE_LARGE">£1.50 delivery Friday Details</div>',
+        '<div id="couponFeature">Voucher price £7.35</div></div></div></div>',
+        '<div id="aplus_feature_div"><div><h2>From the manufacturer</h2><div>Designed for the workshop.',
+        '<img src="https://m.media-amazon.com/images/I/manufacturer.jpg"></div></div></div>',
+        '<div id="ive-videos-for-this-product-widget_feature_div">',
+        '<span class="example_vseProfileDescriptor_x" aria-label="Video description"></span><video></video>',
+        '<a href="https://www.amazon.de/vdp/example"><img src="https://m.media-amazon.com/images/I/poster.jpg" alt="Product demo"></a></div>',
+      ].join(''),
+    }));
+    await page.goto(productUrl);
     const product = await page.evaluate(readProduct);
     assert.equal(product.price, '£8.35');
     assert.equal(product.soldBy, 'Book Shop');
@@ -77,7 +82,7 @@ test('keeps offer fields scoped to the selected offer and media in separate grou
     }]);
     assert.deepEqual(product.videos, [{ title: 'Video description', thumbnail: null, url: null }, {
       title: 'Product demo', thumbnail: 'https://m.media-amazon.com/images/I/poster.jpg',
-      url: 'https://www.amazon.co.uk/vdp/example',
+      url: 'https://www.amazon.de/vdp/example',
     }]);
     assert.deepEqual(product.images, []);
   } finally {

@@ -72,7 +72,7 @@ export class AmazonBrowser {
         if (!this.context) throw new Error('No Chrome profile available.');
       } else {
         this.browser = await chromium.launch({ channel: 'chrome', headless: true, timeout: 15_000 });
-        this.context = await this.browser.newContext({ locale: 'en-GB' });
+        this.context = await this.browser.newContext();
       }
     } catch {
       await this.browser?.close().catch(() => {});

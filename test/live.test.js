@@ -30,13 +30,13 @@ async function call(client, name, args) {
   return response.structuredContent;
 }
 
-test('Amazon UK MCP over stdio', { timeout: 300_000 }, async t => {
+test('GB marketplace over MCP stdio', { timeout: 300_000 }, async t => {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    env: { AMAZON_CHROME_MODE: 'headless' },
+    env: { AMAZON_CHROME_MODE: 'headless', AMAZON_MARKETPLACE: 'GB' },
     args: [fileURLToPath(new URL('../src/server.js', import.meta.url))],
   });
-  const client = new Client({ name: 'amazon-uk-live-test', version: '1.0.0' });
+  const client = new Client({ name: 'amazon-mcp-live-test', version: '1.0.0' });
   await client.connect(transport);
   t.after(() => client.close());
 

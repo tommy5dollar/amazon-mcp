@@ -253,7 +253,7 @@ export function readProduct() {
     if (!raw) return null;
     try {
       const url = new URL(raw, location.href);
-      return url.protocol === 'https:' && (url.origin === location.origin || /(^|\.)(?:media-amazon\.com|ssl-images-amazon\.com|amazon\.co\.uk|amazon\.com)$/i.test(url.hostname))
+      return url.protocol === 'https:' && (url.origin === location.origin || /(^|\.)(?:media-amazon\.com|ssl-images-amazon\.com)$/i.test(url.hostname))
         ? url.href : null;
     } catch {
       return null;

@@ -1,7 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, errors } from 'playwright';
-import { ASIN, ORIGIN, parsePrice, parseRating, parseRatingCount, productUrl } from './normalize.js';
-import { HISTORY_ORIGIN, lookupPriceHistory } from './price-history.js';
+import { ASIN, parseDeliveryCharge, parsePrice, parseRating, parseRatingCount, productUrl, ratingCountSuffix } from './normalize.js';
+import { defaultMarketplace, ownedOrigins, productAsinFromPath } from './marketplaces.js';
+import { lookupPriceHistory } from './price-history.js';
 import { SEARCH_CARD, pageState, readProduct, readSearchCards } from './page.js';
 
 export class AmazonError extends Error {
@@ -18,16 +19,16 @@ async function navigate(page, url, kind) {
       response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 });
     } catch (error) {
       const code = error instanceof errors.TimeoutError ? 'timeout' : 'network_error';
-      throw new AmazonError(code, 'Could not load Amazon UK.');
+      throw new AmazonError(code, 'Could not load Amazon.');
     }
 
-    if (attempt === 1 || new URL(page.url()).origin !== ORIGIN) return response;
+    if (attempt === 1 || new URL(page.url()).origin !== new URL(url).origin) return response;
     const status = response?.status();
     if (status === 403 || status === 429) return response;
 
     const state = await page.evaluate(pageState, { kind, searchCard: SEARCH_CARD }).catch(() => null);
     if (state === 'challenge') {
-      throw new AmazonError('challenge_required', 'Amazon UK requested browser verification.');
+      throw new AmazonError('challenge_required', 'Amazon requested browser verification.');
     }
     if (status !== 503 && state !== 'unavailable') return response;
 
@@ -88,7 +89,7 @@ export class AmazonBrowser {
     return this.enqueue(async () => {
       await this.connect();
       let page = this.attachedPage;
-      if (!page || page.isClosed() || (page.url() !== 'about:blank' && ![ORIGIN, HISTORY_ORIGIN].includes(new URL(page.url()).origin))) {
+      if (!page || page.isClosed() || (page.url() !== 'about:blank' && !ownedOrigins.includes(new URL(page.url()).origin))) {
         page = await this.context.newPage();
         if (this.cdpEndpoint) {
           this.attachedPage = page;
@@ -98,22 +99,22 @@ export class AmazonBrowser {
       const stateArgs = { kind, searchCard: SEARCH_CARD };
       try {
         if (this.verificationPending && await page.evaluate(pageState, stateArgs) === 'challenge') {
-          throw new AmazonError('challenge_required', 'Amazon UK still requires browser verification.');
+          throw new AmazonError('challenge_required', 'Amazon still requires browser verification.');
         }
         this.verificationPending = false;
         const response = await navigate(page, url, kind);
         const status = response?.status();
         if (status === 403 || status === 429) {
-          throw new AmazonError('access_restricted', 'Amazon UK restricted access to the page.');
+          throw new AmazonError('access_restricted', 'Amazon restricted access to the page.');
         }
         if (status === 404 && kind === 'product') {
-          throw new AmazonError('product_not_found', 'Amazon UK did not find this ASIN.');
+          throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
         }
         if (status === 503) {
-          throw new AmazonError('service_unavailable', 'Amazon UK reported that the service was temporarily unavailable.');
+          throw new AmazonError('service_unavailable', 'Amazon reported that the service was temporarily unavailable.');
         }
         if (status >= 400) {
-          throw new AmazonError('http_error', 'Amazon UK returned HTTP ' + status + '.');
+          throw new AmazonError('http_error', 'Amazon returned HTTP ' + status + '.');
         }
 
         let state;
@@ -122,23 +123,23 @@ export class AmazonBrowser {
           state = await handle.jsonValue();
         } catch (error) {
           if (error instanceof errors.TimeoutError) {
-            throw new AmazonError('page_unrecognized', 'Amazon UK returned a page without the expected content.');
+            throw new AmazonError('page_unrecognized', 'Amazon returned a page without the expected content.');
           }
           throw error;
         }
         if (state === 'challenge') {
-          throw new AmazonError('challenge_required', 'Amazon UK requested browser verification.');
+          throw new AmazonError('challenge_required', 'Amazon requested browser verification.');
         }
         if (state === 'unavailable') {
-          throw new AmazonError('service_unavailable', 'Amazon UK reported that the service was temporarily unavailable.');
+          throw new AmazonError('service_unavailable', 'Amazon reported that the service was temporarily unavailable.');
         }
         if (state === 'missing') {
-          throw new AmazonError('product_not_found', 'Amazon UK did not find this ASIN.');
+          throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
         }
         const finalUrl = new URL(page.url());
-        const expectedPath = kind === 'search' ? /^\/s\/?$/ : /\/(?:dp|gp\/product)\/[A-Z0-9]{10}(?:\/|$)/;
-        if (finalUrl.origin !== ORIGIN || !expectedPath.test(finalUrl.pathname)) {
-          throw new AmazonError('unexpected_redirect', 'Amazon UK redirected away from the requested page type.');
+        const expectedPath = kind === 'search' ? /^\/s\/?$/.test(finalUrl.pathname) : productAsinFromPath(finalUrl.pathname);
+        if (finalUrl.origin !== new URL(url).origin || !expectedPath) {
+          throw new AmazonError('unexpected_redirect', 'Amazon redirected away from the requested page type.');
         }
         return await extract(page, finalUrl, state);
       } catch (error) {
@@ -154,42 +155,42 @@ export class AmazonBrowser {
     });
   }
 
-  search(query, { offset = 0, limit } = {}) {
-    const url = new URL('/s', ORIGIN);
+  search(query, { offset = 0, limit, marketplace = defaultMarketplace } = {}) {
+    const url = new URL('/s', marketplace.origin);
     url.searchParams.set('k', query);
     return this.withPage(url.href, 'search', async (page, _finalUrl, state) => {
       const products = [];
       const seen = new Set();
       if (state === 'ready') {
-        const cards = await page.evaluate(readSearchCards, SEARCH_CARD);
+        const cards = await page.evaluate(readSearchCards, { selector: SEARCH_CARD, ratingCountSuffix });
         for (const card of cards) {
           if (!ASIN.test(card.asin) || !card.name || seen.has(card.asin)) continue;
           seen.add(card.asin);
-          const prices = card.prices.map(parsePrice);
+          const prices = card.prices.map(display => parsePrice(display, marketplace));
           products.push({
             asin: card.asin,
             brand: card.brand ?? null,
             name: card.name,
             tagline: card.tagline ?? null,
-            url: productUrl(card.asin),
+            url: productUrl(card.asin, marketplace),
             price: prices.length === 1 ? prices[0] : null,
             priceOptions: prices.length > 1 ? prices : [],
-            voucherPrice: card.voucherPrice ? parsePrice(card.voucherPrice) : null,
+            voucherPrice: card.voucherPrice ? parsePrice(card.voucherPrice, marketplace) : null,
             sponsored: card.sponsored,
             rating: parseRating(card.rating),
-            ratingCount: parseRatingCount(card.ratingCount),
+            ratingCount: parseRatingCount(card.ratingCount, marketplace),
             delivery: card.delivery ?? null,
           });
 
         }
         if (!products.length) {
-          throw new AmazonError('page_unrecognized', 'Amazon UK returned result cards without usable product identifiers.');
+          throw new AmazonError('page_unrecognized', 'Amazon returned result cards without usable product identifiers.');
         }
       }
       const end = limit === undefined ? products.length : offset + limit;
       return {
         query,
-        marketplace: 'amazon.co.uk',
+        marketplace: marketplace.domain,
         offset,
         total: products.length,
         nextOffset: end < products.length ? end : null,
@@ -198,37 +199,35 @@ export class AmazonBrowser {
     });
   }
 
-  details(requestedAsin) {
-    return this.withPage(productUrl(requestedAsin), 'product', async (page, finalUrl) => {
+  details(requestedAsin, marketplace = defaultMarketplace) {
+    return this.withPage(productUrl(requestedAsin, marketplace), 'product', async (page, finalUrl) => {
       const product = await page.evaluate(readProduct);
-      const pathAsin = /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/.exec(finalUrl.pathname)?.[1];
+      const pathAsin = productAsinFromPath(finalUrl.pathname);
       const asin = ASIN.test(product.pageAsin) ? product.pageAsin : pathAsin;
       if (!asin || !product.title) {
-        throw new AmazonError('page_unrecognized', 'Amazon UK did not expose the product title and ASIN.');
+        throw new AmazonError('page_unrecognized', 'Amazon did not expose the product title and ASIN.');
       }
-      const priceHistory = await lookupPriceHistory(page, asin);
+      const priceHistory = await lookupPriceHistory(page, asin, marketplace);
       return {
         requestedAsin,
         asin,
         title: product.title,
-        url: productUrl(asin),
-        marketplace: 'amazon.co.uk',
-        price: product.price ? parsePrice(product.price) : null,
+        url: productUrl(asin, marketplace),
+        marketplace: marketplace.domain,
+        price: product.price ? parsePrice(product.price, marketplace) : null,
         availability: product.availability,
         soldBy: product.soldBy ?? null,
         dispatchedBy: product.dispatchedBy ?? null,
         condition: product.condition ?? null,
-        delivery: (product.delivery ?? []).map(display => {
-          const charge = /^free delivery\b/i.test(display) ? 0
-            : parsePrice(/^(£[\d,]+\.\d{2})\s+delivery\b/i.exec(display)?.[1] ?? '').amount;
-          return { display, charge };
-        }),
+        delivery: (product.delivery ?? []).map(display => ({
+          display, charge: parseDeliveryCharge(display, marketplace),
+        })),
         voucher: product.voucher ?? null,
-        voucherPrice: product.voucherPrice ? parsePrice(product.voucherPrice) : null,
+        voucherPrice: product.voucherPrice ? parsePrice(product.voucherPrice, marketplace) : null,
         manufacturerContent: product.manufacturerContent ?? [],
         videos: product.videos ?? [],
         rating: parseRating(product.rating),
-        ratingCount: parseRatingCount(product.ratingCount),
+        ratingCount: parseRatingCount(product.ratingCount, marketplace),
         selectedVariant: product.selectedVariant,
         aboutThisItem: product.aboutThisItem ?? [],
         productDescription: product.productDescription ?? null,

@@ -5,7 +5,7 @@ export function pageState({ kind, searchCard }) {
       || /robot check|captcha/i.test(document.title)) {
     return 'challenge';
   }
-  if (/\b503\b.*(?:service unavailable|error)|^service unavailable/i.test(document.title)) {
+  if (/\b503\b.*(?:service unavailable|error)|^service unavailable|^toutes nos excuses$|^servicio no disponible$/i.test(document.title)) {
     return 'unavailable';
   }
   if (kind === 'product' && document.querySelector('#productTitle')?.textContent.trim()) {
@@ -15,16 +15,21 @@ export function pageState({ kind, searchCard }) {
     return 'ready';
   }
   const mainText = (document.querySelector('main, #search, #pageContent') ?? document.body)?.innerText ?? '';
-  if (kind === 'search' && /\bno results for\b|\bdid not match any products\b/i.test(mainText)) {
+  if (kind === 'search' && /\bno results for\b|\bdid not match any products\b|keine ergebnisse für|aucun résultat pour|nessun risultato per|no hay resultados para|検索結果がありません/i.test(mainText)) {
     return 'empty';
   }
-  if (kind === 'product' && /page not found/i.test(document.title)) {
+  if (kind === 'product' && /page not found|seite nicht gefunden|page introuvable|pagina non trovata|página no encontrada|ページが見つかりません/i.test(document.title)) {
     return 'missing';
   }
   return null;
 }
 
-export function readSearchCards(selector) {
+export function readSearchCards(input) {
+  const { selector, ratingCountSuffix } = typeof input === 'string'
+    ? { selector: input, ratingCountSuffix: '(?:global ratings?|ratings?)' } : input;
+  const countLabel = new RegExp('^\\s*[\\d.,\\s]+\\s*' + ratingCountSuffix + '\\s*$', 'i');
+  const adLabel = /^(?:sponsored|gesponsert|sponsorisé|sponsorizzato|patrocinado|スポンサー)(?:\s+(?:ad|anzeige))?$/i;
+  const voucherLabel = /\b(?:voucher price|coupon price|coupon-preis|gutscheinpreis|prix avec coupon|prezzo con coupon|precio con cupón)\b|クーポン適用後/i;
   const text = value => (value ?? '').replace(/\s+/g, ' ').trim();
 
   return Array.from(document.querySelectorAll(selector), card => {
@@ -37,7 +42,7 @@ export function readSearchCards(selector) {
     const brand = heading && headings[0] !== heading && !headings[0].closest('a')
       && headings[0].parentElement.matches('.a-color-secondary') ? text(headings[0].innerText) : '';
     const productTitle = text(heading?.getAttribute('aria-label') || heading?.innerText)
-      .replace(/^Sponsored Ad\s*[-–—:]\s*/i, '');
+      .replace(/^(?:Sponsored Ad|Gesponserte Anzeige|Annonce sponsorisée|Annuncio sponsorizzato|Anuncio patrocinado|スポンサー広告)\s*[-–—:]\s*/i, '');
 
     const taglineRow = titleArea !== card && heading
       ? [...titleArea.querySelectorAll(':scope > .a-row.a-color-secondary')].find(row =>
@@ -52,7 +57,7 @@ export function readSearchCards(selector) {
       }
       const display = price.querySelector('.a-offscreen')?.textContent.trim();
       const voucher = price.closest('.s-coupon-checkbox-label');
-      if (voucher && /\bvoucher price\b/i.test(voucher.innerText)) {
+      if (voucher && voucherLabel.test(voucher.innerText)) {
         if (display) voucherPrices.add(display);
         return null;
       }
@@ -67,7 +72,7 @@ export function readSearchCards(selector) {
         '[aria-label="Sponsored" i], .s-sponsored-label-text, a[href*="/sspa/click"], a[href*="/gp/slredirect/"]',
       ),
     ) || Array.from(card.querySelectorAll('span')).some(node =>
-      node.childElementCount === 0 && /^Sponsored$/i.test(node.innerText.trim()),
+      node.childElementCount === 0 && adLabel.test(node.innerText.trim()),
     );
     const directLink = titleLink?.origin === location.origin
       && /^\/(?:[^/]+\/)*(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/.exec(titleLink.pathname)?.[1] === asin;
@@ -77,7 +82,7 @@ export function readSearchCards(selector) {
     const stars = reviews.querySelector('[data-cy="reviews-ratings-slot"] .a-icon-alt, .a-icon-star-small .a-icon-alt, .a-icon-star .a-icon-alt, a[aria-label*="out of 5 stars" i]');
     const count = [...reviews.querySelectorAll('[aria-label]')]
       .map(node => node.getAttribute('aria-label'))
-      .find(label => /^\s*[\d,]+\s+(?:global\s+)?ratings?\s*$/i.test(label))
+      .find(label => countLabel.test(label))
       ?? reviews.querySelector('a[href*="#customerReviews" i] .s-underline-text')?.innerText;
     const delivery = card.querySelector('[data-cy="delivery-block"], [data-cy="delivery-recipe"]');
     return {
@@ -118,10 +123,13 @@ export function readProduct() {
       if (accessiblePrice) return accessiblePrice;
 
       const symbol = element.querySelector('.a-price-symbol')?.textContent.trim();
-      const whole = element.querySelector('.a-price-whole')?.textContent.trim().replace(/\.$/, '');
+      const whole = element.querySelector('.a-price-whole')?.textContent.trim().replace(/[.,]$/, '');
       const fraction = element.querySelector('.a-price-fraction')?.textContent.trim();
-      if (symbol === '£' && /^[\d,]+$/.test(whole ?? '') && /^\d{2}$/.test(fraction ?? '')) {
-        return symbol + whole + '.' + fraction;
+      if (symbol && /^[\d.,\s]+$/.test(whole ?? '')) {
+        const decimal = element.querySelector('.a-price-decimal')?.textContent.trim()
+          || (/^(?:de|fr|it|es)\b/i.test(document.documentElement.lang) ? ',' : '.');
+        if (/^\d{2}$/.test(fraction ?? '')) return symbol + whole + decimal + fraction;
+        if (/^[¥￥]$/.test(symbol) && !fraction) return symbol + whole;
       }
       return null;
     }).filter(Boolean));
@@ -154,9 +162,9 @@ export function readProduct() {
   const merchant = offerRoot?.querySelector('#merchantInfoFeature_feature_div');
   const fulfiller = offerRoot?.querySelector('#fulfillerInfoFeature_feature_div');
   const sameMerchant = /^shipper\s*\/\s*seller\b/i.test(lines(merchant).join(' '));
-  const soldBy = fieldValue(merchant, /^(?:sold by|shipper\s*\/\s*seller)\s*:?\s*/i)
+  const soldBy = fieldValue(merchant, /^(?:sold by|shipper\s*\/\s*seller|verkauf durch|vendu par|venduto da|vendido por|販売元)\s*:?\s*/i)
     ?? (offerRoot && getText(offerRoot, '#sellerProfileTrigger')) ?? null;
-  const dispatchedBy = sameMerchant ? soldBy : fieldValue(fulfiller, /^(?:dispatches from|ships from)\s*:?\s*/i);
+  const dispatchedBy = sameMerchant ? soldBy : fieldValue(fulfiller, /^(?:dispatches from|ships from|versand durch|expédié par|spedito da|enviado por|出荷元)\s*:?\s*/i);
   const offerRow = offerRoot?.closest('[data-a-accordion-row-name]');
   const condition = (offerRoot && getText(offerRoot, '#condition, [data-feature-name="condition"]'))
     ?? (offerRow && lines(offerRow).find(line => /^(?:buy new|used\s*[-–—:]|renewed\b)/i.test(line)))
@@ -165,8 +173,8 @@ export function readProduct() {
     '[id^="mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE"], [id^="mir-layout-DELIVERY_BLOCK-slot-SECONDARY_DELIVERY_MESSAGE"]',
   )].filter(visible).map(node => text(node.innerText).replace(/\s+Details$/i, '')).filter(Boolean))] : [];
   const voucherNode = offerRoot && firstVisible(offerRoot, '#couponFeature, #couponFeature_feature_div, #promoPriceBlockMessage_feature_div');
-  const voucher = lines(voucherNode).filter(line => /\bvoucher\b/i.test(line)).join(' ') || null;
-  const voucherPrice = /\bvoucher price\s*:?\s*(£[\d,]+\.\d{2})/i.exec(voucher ?? '')?.[1] ?? null;
+  const voucher = lines(voucherNode).filter(line => /\b(?:voucher|coupon|gutschein|cupón)\b|クーポン/i.test(line)).join(' ') || null;
+  const voucherPrice = /\b(?:voucher price|coupon price|coupon-preis|gutscheinpreis|prix avec coupon|prezzo con coupon|precio con cupón)\s*:?\s*(.+)$/i.exec(voucher ?? '')?.[1] ?? null;
   const availabilityNode = firstVisible(offerRoot ?? document, '#availability');
   const availability = availabilityNode
     ? text(availabilityNode.querySelector('span')?.innerText || availabilityNode.innerText) || null : null;
@@ -245,7 +253,7 @@ export function readProduct() {
     if (!raw) return null;
     try {
       const url = new URL(raw, location.href);
-      return url.protocol === 'https:' && /(^|\.)(?:media-amazon\.com|ssl-images-amazon\.com|amazon\.co\.uk|amazon\.com)$/i.test(url.hostname)
+      return url.protocol === 'https:' && (url.origin === location.origin || /(^|\.)(?:media-amazon\.com|ssl-images-amazon\.com|amazon\.co\.uk|amazon\.com)$/i.test(url.hostname))
         ? url.href : null;
     } catch {
       return null;

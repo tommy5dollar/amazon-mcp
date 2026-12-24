@@ -1,6 +1,6 @@
 import { parsePrice } from './normalize.js';
 
-export const HISTORY_ORIGIN = 'https://uk.camelcamelcamel.com';
+import { defaultMarketplace } from './marketplaces.js';
 
 export function readHistoryTable() {
   for (const table of document.querySelectorAll('table')) {
@@ -19,10 +19,10 @@ export function readHistoryTable() {
   return null;
 }
 
-function parseObservation(cell) {
-  const match = /^(£[\d,]+\.\d{2})(?:\s*\(([^)]+)\))?$/.exec(cell ?? '');
+function parseObservation(cell, marketplace) {
+  const match = /^(.+?)(?:\s*\(([^)]+)\))?$/.exec(cell ?? '');
   if (!match) return null;
-  const price = parsePrice(match[1]);
+  const price = parsePrice(match[1], marketplace);
   if (price.amount === null) return null;
   return { ...price, date: match[2] ?? null };
 }
@@ -35,12 +35,13 @@ const types = {
   'third party used': 'third_party_used',
 };
 
-export async function lookupPriceHistory(page, asin) {
-  const url = HISTORY_ORIGIN + '/product/' + asin;
+export async function lookupPriceHistory(page, asin, marketplace = defaultMarketplace) {
+  if (!marketplace.historyOrigin) return null;
+  const url = marketplace.historyOrigin + '/product/' + asin;
   try {
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 8_000 });
     const location = new URL(page.url());
-    if (!response?.ok() || location.origin !== HISTORY_ORIGIN
+    if (!response?.ok() || location.origin !== marketplace.historyOrigin
         || !location.pathname.endsWith('/product/' + asin)) return null;
 
     const table = await page.evaluate(readHistoryTable);
@@ -51,10 +52,10 @@ export async function lookupPriceHistory(page, asin) {
       if (!['amazon', 'third_party_new', 'third_party_used'].includes(type)) continue;
       const summary = {
         type,
-        lowest: parseObservation(lowest),
-        highest: parseObservation(highest),
-        latest: parseObservation(latest),
-        average: parseObservation(average),
+        lowest: parseObservation(lowest, marketplace),
+        highest: parseObservation(highest, marketplace),
+        latest: parseObservation(latest, marketplace),
+        average: parseObservation(average, marketplace),
       };
       if (summary.lowest || summary.highest || summary.latest || summary.average) offers.push(summary);
     }

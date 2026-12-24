@@ -2,12 +2,15 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { AmazonError } from './amazon.js';
 import { ASIN } from './normalize.js';
+import { configuredMarketplace, marketplaceCodes, marketplaces, productFromUrl } from './marketplaces.js';
 
 const asin = z.string().regex(ASIN);
+const marketplaceCode = z.enum(marketplaceCodes).optional().describe('Amazon country code. Omit to use the configured marketplace.');
+const marketplaceDomain = z.enum(Object.values(marketplaces).map(item => item.domain));
 const price = z.object({
   display: z.string(),
   amount: z.number().nonnegative().nullable(),
-  currency: z.literal('GBP').nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
 });
 const observation = price.extend({ date: z.string().nullable() });
 const product = z.object({
@@ -27,25 +30,26 @@ async function resultOf(operation) {
     if (!known) console.error(error);
     const data = {
       code: known ? error.code : 'internal_error',
-      message: known ? error.message : 'The Amazon UK browser tool failed.',
+      message: known ? error.message : 'The Amazon browser tool failed.',
     };
     return { content: [{ type: 'text', text: JSON.stringify(data) }], isError: true };
   }
 }
 
-export function createServer(amazon) {
+export function createServer(amazon, defaultMarketplace = configuredMarketplace()) {
   const server = new McpServer({ name: 'amazon-uk', version: '1.0.0' });
 
   server.registerTool('amazon_search', {
-    description: 'Search the first results page on Amazon UK. Return all usable products by default or choose a slice with limit and offset.',
+    description: 'Search the first results page on Amazon. The configured default is ' + defaultMarketplace.domain + '. Choose limit and offset to return a slice.',
     inputSchema: {
       query: z.string().trim().min(1).max(200),
+      marketplace: marketplaceCode,
       limit: z.number().int().positive().optional(),
       offset: z.number().int().nonnegative().default(0),
     },
     outputSchema: {
       query: z.string(),
-      marketplace: z.literal('amazon.co.uk'),
+      marketplace: marketplaceDomain,
       offset: z.number().int().nonnegative(),
       total: z.number().int().nonnegative(),
       nextOffset: z.number().int().nonnegative().nullable(),
@@ -62,15 +66,21 @@ export function createServer(amazon) {
       })),
     },
     annotations,
-  }, ({ query, offset, limit }) => resultOf(() => amazon.search(query, { offset, limit })));
+  }, ({ query, offset, limit, marketplace }) => resultOf(() => amazon.search(query, {
+    offset, limit, marketplace: marketplaces[marketplace] ?? defaultMarketplace,
+  })));
 
   server.registerTool('amazon_product_details', {
-    description: 'Look up a public Amazon UK product by ASIN and read the selected offer, availability, and ratings.',
-    inputSchema: { asin: z.string().trim().toUpperCase().regex(ASIN) },
+    description: 'Look up a public Amazon product by ASIN or product URL and read the selected offer, availability, and ratings.',
+    inputSchema: {
+      asin: z.string().trim().toUpperCase().regex(ASIN).optional(),
+      url: z.url().optional().describe('Amazon product URL. Its hostname selects the marketplace.'),
+      marketplace: marketplaceCode,
+    },
     outputSchema: {
       ...product.shape,
       requestedAsin: asin,
-      marketplace: z.literal('amazon.co.uk'),
+      marketplace: marketplaceDomain,
       availability: z.string().nullable(),
       soldBy: z.string().nullable(),
       dispatchedBy: z.string().nullable(),
@@ -108,7 +118,19 @@ export function createServer(amazon) {
       }).optional(),
     },
     annotations,
-  }, ({ asin }) => resultOf(() => amazon.details(asin)));
+  }, ({ asin, url, marketplace }) => resultOf(() => {
+    if (Boolean(asin) === Boolean(url)) {
+      throw new AmazonError('invalid_product', 'Provide either an ASIN or an Amazon product URL.');
+    }
+    if (url) {
+      const product = productFromUrl(url);
+      if (!product || (marketplace && marketplace !== product.marketplace.code)) {
+        throw new AmazonError('invalid_product', 'Use a product URL from a supported Amazon marketplace and matching country code.');
+      }
+      return amazon.details(product.asin, product.marketplace);
+    }
+    return amazon.details(asin, marketplaces[marketplace] ?? defaultMarketplace);
+  }));
 
   return server;
 }

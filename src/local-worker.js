@@ -5,6 +5,7 @@ import { createServer, connect } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { configuredMarketplace } from './marketplaces.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 const host = '127.0.0.1';
@@ -59,13 +60,13 @@ function readLine(socket) {
   });
 }
 
-async function openWorker(secret, action = 'MCP') {
+async function openWorker(secret, action = 'MCP', marketplace) {
   const socket = connect({ host, port });
   socket.on('error', () => {});
   try {
     const response = readLine(socket);
-    socket.write(action + ' ' + secret + '\n');
-    if (await response !== 'OK') throw new Error('Local worker authentication failed.');
+    socket.write([action, secret, marketplace].filter(Boolean).join(' ') + '\n');
+    if (await response !== 'OK') throw new Error('Local worker rejected the connection. If you just updated, run node src/server.js --stop and reconnect.');
     return socket;
   } catch (error) {
     socket.destroy();
@@ -74,10 +75,11 @@ async function openWorker(secret, action = 'MCP') {
 }
 
 export async function runClient(entrypoint) {
+  const marketplace = configuredMarketplace().code;
   const secret = await token();
   let socket;
   try {
-    socket = await openWorker(secret);
+    socket = await openWorker(secret, 'MCP', marketplace);
   } catch (error) {
     if (error.code !== 'ECONNREFUSED') throw error;
     const worker = spawn(process.execPath, [entrypoint, '--worker'], {
@@ -88,7 +90,7 @@ export async function runClient(entrypoint) {
     for (let attempt = 0; attempt < 50; attempt++) {
       await delay(100);
       try {
-        socket = await openWorker(secret);
+        socket = await openWorker(secret, 'MCP', marketplace);
         break;
       } catch (retryError) {
         if (retryError.code !== 'ECONNREFUSED') throw retryError;
@@ -112,7 +114,7 @@ export async function runWorker(amazon, createMcpServer) {
     socket.once('close', () => clients.delete(socket));
     socket.on('error', () => {});
     try {
-      const [action, secret, extra] = (await readLine(socket)).split(' ');
+      const [action, secret, marketplace, extra] = (await readLine(socket)).split(' ');
       const candidate = Buffer.from(secret ?? '');
       if (extra || candidate.length !== expected.length || !timingSafeEqual(candidate, expected)) {
         socket.end('DENIED\n');
@@ -126,7 +128,7 @@ export async function runWorker(amazon, createMcpServer) {
         socket.end('DENIED\n');
         return;
       }
-      const server = createMcpServer(amazon);
+      const server = createMcpServer(amazon, configuredMarketplace(marketplace || 'GB'));
       await server.connect(new StdioServerTransport(socket, socket));
       socket.once('close', () => void server.close().catch(() => {}));
       socket.write('OK\n');

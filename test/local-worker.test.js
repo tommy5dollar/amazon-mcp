@@ -34,20 +34,21 @@ test('reuses the worker after disconnect and rejects unauthenticated clients', {
     await rmdir(directory);
   });
 
-  async function session() {
+  async function session(marketplace, domain) {
     const client = new Client({ name: 'worker-test', version: '1.0.0' });
     await client.connect(new StdioClientTransport({
-      command: process.execPath, args: [entrypoint], env,
+      command: process.execPath, args: [entrypoint], env: { ...env, AMAZON_MARKETPLACE: marketplace },
     }));
     try {
       const { tools } = await client.listTools();
       assert.deepEqual(tools.map(tool => tool.name).sort(), ['amazon_product_details', 'amazon_search']);
+      assert.ok(tools.find(tool => tool.name === 'amazon_search').description.includes(domain));
     } finally {
       await client.close();
     }
   }
 
-  await session();
+  await session('GB', 'amazon.co.uk');
   const denied = await new Promise((resolve, reject) => {
     const socket = connect({ host: '127.0.0.1', port }, () => socket.write('MCP ' + '0'.repeat(64) + '\n'));
     socket.on('error', reject);
@@ -59,5 +60,5 @@ test('reuses the worker after disconnect and rejects unauthenticated clients', {
     socket.setTimeout(3000, () => socket.destroy(new Error('No worker response.')));
   });
   assert.equal(denied, 'DENIED\n');
-  await session();
+  await session('DE', 'amazon.de');
 });

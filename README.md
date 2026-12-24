@@ -72,13 +72,3 @@ node src/server.js --stop
 ```
 
 The Amazon tab stays open. Reconnect or restart the MCP client after stopping the worker.
-
-## Development
-
-```bash
-npm test
-node --test test/search-cards.test.js test/product-content.test.js
-npm run test:live
-```
-
-The browser fixture tests need installed Chrome. Live tests use isolated Chrome and can fail if Amazon serves a verification or service-unavailable page.

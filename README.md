@@ -12,8 +12,8 @@ This is an unofficial project. See the [Amazon UK Conditions of Use](https://dig
 4. Check `claude mcp get amazon-uk`. Reuse the registration if it points to this checkout and has the chosen marketplace. Update the existing entry if the marketplace changed. Otherwise register the server in user scope with absolute paths to Node and the entry point.
 
 ```bash
-git clone https://github.com/tommy5dollar/amazon-uk-mcp.git
-cd amazon-uk-mcp
+git clone https://github.com/tommy5dollar/amazon-mcp.git
+cd amazon-mcp
 npm ci
 marketplace=GB  # Change to the user's Amazon country code
 claude mcp add --transport stdio --scope user amazon-uk --env "AMAZON_MARKETPLACE=$marketplace" -- "$(command -v node)" "$PWD/src/server.js"

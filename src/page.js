@@ -1,0 +1,315 @@
+export const SEARCH_CARD = '[data-component-type="s-search-result"][data-asin]:not([data-asin=""])';
+
+export function pageState({ kind, searchCard }) {
+  if (document.querySelector('#captchacharacters, form[action*="validateCaptcha"]')
+      || /robot check|captcha/i.test(document.title)) {
+    return 'challenge';
+  }
+  if (/\b503\b.*(?:service unavailable|error)|^service unavailable/i.test(document.title)) {
+    return 'unavailable';
+  }
+  if (kind === 'product' && document.querySelector('#productTitle')?.textContent.trim()) {
+    return 'ready';
+  }
+  if (kind === 'search' && document.querySelector(searchCard + ' h2')) {
+    return 'ready';
+  }
+  const mainText = (document.querySelector('main, #search, #pageContent') ?? document.body)?.innerText ?? '';
+  if (kind === 'search' && /\bno results for\b|\bdid not match any products\b/i.test(mainText)) {
+    return 'empty';
+  }
+  if (kind === 'product' && /page not found/i.test(document.title)) {
+    return 'missing';
+  }
+  return null;
+}
+
+export function readSearchCards(selector) {
+  const text = value => (value ?? '').replace(/\s+/g, ' ').trim();
+
+  return Array.from(document.querySelectorAll(selector), card => {
+    const titleArea = card.querySelector('[data-cy="title-recipe"]') ?? card;
+    const headings = [...titleArea.querySelectorAll('h2')];
+    const heading = headings.find(node => node.closest('a[href]') || node.querySelector('a[href]'))
+      ?? headings.find(node => node.hasAttribute('aria-label'))
+      ?? (headings.length === 1 ? headings[0] : null);
+    const titleLink = heading?.closest('a[href]') ?? heading?.querySelector('a[href]');
+    const brand = heading && headings[0] !== heading && !headings[0].closest('a')
+      && headings[0].parentElement.matches('.a-color-secondary') ? text(headings[0].innerText) : '';
+    const productTitle = text(heading?.getAttribute('aria-label') || heading?.innerText)
+      .replace(/^Sponsored Ad\s*[-–—:]\s*/i, '');
+
+    const taglineRow = titleArea !== card && heading
+      ? [...titleArea.querySelectorAll(':scope > .a-row.a-color-secondary')].find(row =>
+          !row.querySelector('h2, a') && (heading.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING),
+        )
+      : null;
+
+    const voucherPrices = new Set();
+    const prices = Array.from(card.querySelectorAll('.a-price:not(.a-text-price)'), price => {
+      if (!price.checkVisibility({ visibilityProperty: true }) || price.closest('.a-price-per-unit')) {
+        return null;
+      }
+      const display = price.querySelector('.a-offscreen')?.textContent.trim();
+      const voucher = price.closest('.s-coupon-checkbox-label');
+      if (voucher && /\bvoucher price\b/i.test(voucher.innerText)) {
+        if (display) voucherPrices.add(display);
+        return null;
+      }
+      if (price.closest('.s-coupon-tile-price-content')) return null;
+      return display;
+    }).filter(Boolean);
+
+    const asin = card.getAttribute('data-asin');
+    const hasAdMarker = Boolean(
+      card.closest('.AdHolder, [data-component-type="sp-sponsored-result"]')
+      || card.querySelector(
+        '[aria-label="Sponsored" i], .s-sponsored-label-text, a[href*="/sspa/click"], a[href*="/gp/slredirect/"]',
+      ),
+    ) || Array.from(card.querySelectorAll('span')).some(node =>
+      node.childElementCount === 0 && /^Sponsored$/i.test(node.innerText.trim()),
+    );
+    const directLink = titleLink?.origin === location.origin
+      && /^\/(?:[^/]+\/)*(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/.exec(titleLink.pathname)?.[1] === asin;
+    const sponsored = hasAdMarker ? true : directLink && card.closest('.s-main-slot') ? false : null;
+
+    const reviews = card.querySelector('[data-cy="reviews-block"]') ?? card;
+    const stars = reviews.querySelector('[data-cy="reviews-ratings-slot"] .a-icon-alt, .a-icon-star-small .a-icon-alt, .a-icon-star .a-icon-alt, a[aria-label*="out of 5 stars" i]');
+    const count = [...reviews.querySelectorAll('[aria-label]')]
+      .map(node => node.getAttribute('aria-label'))
+      .find(label => /^\s*[\d,]+\s+(?:global\s+)?ratings?\s*$/i.test(label))
+      ?? reviews.querySelector('a[href*="#customerReviews" i] .s-underline-text')?.innerText;
+    const delivery = card.querySelector('[data-cy="delivery-block"], [data-cy="delivery-recipe"]');
+    return {
+      asin,
+      brand: brand || null,
+      name: productTitle,
+      tagline: text(taglineRow?.innerText) || null,
+      prices: [...new Set(prices)],
+      sponsored,
+      voucherPrice: voucherPrices.size === 1 ? [...voucherPrices][0] : null,
+      rating: text(stars?.getAttribute('aria-label') || stars?.textContent),
+      ratingCount: text(count),
+      delivery: delivery?.innerText.split('\n').map(text).filter(Boolean).join('\n') || null,
+    };
+  });
+}
+
+export function readProduct() {
+  const getText = (root, selector) => root.querySelector(selector)?.innerText.trim().replace(/\s+/g, ' ') || null;
+  const priceAreas = [
+    '#desktop_qualifiedBuyBox #corePriceDisplay_desktop_feature_div',
+    '#qualifiedBuybox #corePrice_feature_div',
+    '#buybox #corePrice_feature_div',
+    '#apex_offerDisplay_desktop #corePrice_feature_div',
+    '#corePriceDisplay_desktop_feature_div',
+    '#corePrice_feature_div',
+  ];
+  let price = null;
+  let priceArea = null;
+  for (const selector of priceAreas) {
+    const area = document.querySelector(selector);
+    if (!area?.checkVisibility({ visibilityProperty: true })) continue;
+
+    const prices = new Set(Array.from(area.querySelectorAll('.a-price:not(.a-text-price)'), element => {
+      if (!element.checkVisibility({ visibilityProperty: true }) || element.closest('.a-price-per-unit')) return null;
+      if (element.closest('#usedAccordionRow, #olpLinkWidget_feature_div, #aod-ingress-link')) return null;
+      const accessiblePrice = element.querySelector('.a-offscreen')?.textContent.trim();
+      if (accessiblePrice) return accessiblePrice;
+
+      const symbol = element.querySelector('.a-price-symbol')?.textContent.trim();
+      const whole = element.querySelector('.a-price-whole')?.textContent.trim().replace(/\.$/, '');
+      const fraction = element.querySelector('.a-price-fraction')?.textContent.trim();
+      if (symbol === '£' && /^[\d,]+$/.test(whole ?? '') && /^\d{2}$/.test(fraction ?? '')) {
+        return symbol + whole + '.' + fraction;
+      }
+      return null;
+    }).filter(Boolean));
+    if (!prices.size) continue;
+    if (prices.size === 1) {
+      [price] = prices;
+      priceArea = area;
+    }
+    break;
+  }
+
+  const selectedVariant = {};
+  const variations = document.querySelectorAll('#twister [id^="variation_"], #twister-plus-inline-twister [id^="variation_"], [id^="inline-twister-expanded-dimension-text-"]');
+  for (const variation of variations) {
+    const prefix = 'inline-twister-expanded-dimension-text-';
+    const inline = variation.id.startsWith(prefix);
+    const name = variation.id.slice(inline ? prefix.length : 'variation_'.length);
+    const value = inline ? variation.innerText.trim() : getText(variation, '.selection');
+    if (/^[a-z0-9_]+$/i.test(name) && value) selectedVariant[name] = value;
+  }
+
+  const text = value => (value ?? '').replace(/\s+/g, ' ').trim();
+  const visible = node => node.checkVisibility({ visibilityProperty: true });
+  const firstVisible = (root, selector) => [...root.querySelectorAll(selector)].find(visible);
+  const offerRoot = priceArea?.closest('#desktop_qualifiedBuyBox, #qualifiedBuybox, .a-accordion-active')
+    ?? firstVisible(document, '#buyBoxAccordion .a-accordion-active')
+    ?? firstVisible(document, '#desktop_qualifiedBuyBox, #qualifiedBuybox, #buybox');
+  const lines = node => (node?.innerText ?? '').split('\n').map(text).filter(Boolean);
+  const fieldValue = (node, label) => lines(node).join(' ').replace(label, '').trim() || null;
+  const merchant = offerRoot?.querySelector('#merchantInfoFeature_feature_div');
+  const fulfiller = offerRoot?.querySelector('#fulfillerInfoFeature_feature_div');
+  const sameMerchant = /^shipper\s*\/\s*seller\b/i.test(lines(merchant).join(' '));
+  const soldBy = fieldValue(merchant, /^(?:sold by|shipper\s*\/\s*seller)\s*:?\s*/i)
+    ?? (offerRoot && getText(offerRoot, '#sellerProfileTrigger')) ?? null;
+  const dispatchedBy = sameMerchant ? soldBy : fieldValue(fulfiller, /^(?:dispatches from|ships from)\s*:?\s*/i);
+  const offerRow = offerRoot?.closest('[data-a-accordion-row-name]');
+  const condition = (offerRoot && getText(offerRoot, '#condition, [data-feature-name="condition"]'))
+    ?? (offerRow && lines(offerRow).find(line => /^(?:buy new|used\s*[-–—:]|renewed\b)/i.test(line)))
+    ?? (offerRow?.getAttribute('data-a-accordion-row-name') === 'newAccordionRow' ? 'New' : null);
+  const delivery = offerRoot ? [...new Set([...offerRoot.querySelectorAll(
+    '[id^="mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE"], [id^="mir-layout-DELIVERY_BLOCK-slot-SECONDARY_DELIVERY_MESSAGE"]',
+  )].filter(visible).map(node => text(node.innerText).replace(/\s+Details$/i, '')).filter(Boolean))] : [];
+  const voucherNode = offerRoot && firstVisible(offerRoot, '#couponFeature, #couponFeature_feature_div, #promoPriceBlockMessage_feature_div');
+  const voucher = lines(voucherNode).filter(line => /\bvoucher\b/i.test(line)).join(' ') || null;
+  const voucherPrice = /\bvoucher price\s*:?\s*(£[\d,]+\.\d{2})/i.exec(voucher ?? '')?.[1] ?? null;
+  const availabilityNode = firstVisible(offerRoot ?? document, '#availability');
+  const availability = availabilityNode
+    ? text(availabilityNode.querySelector('span')?.innerText || availabilityNode.innerText) || null : null;
+
+  const aboutThisItem = Array.from(document.querySelectorAll('#feature-bullets li'), item =>
+    text(item.querySelector('.a-list-item')?.textContent ?? item.textContent),
+  ).filter(Boolean);
+
+  const description = document.querySelector('#productDescription, #bookDescription_feature_div .a-expander-content');
+  const productDescription = description?.innerText.trim() || null;
+
+  const productInformation = [];
+  const grouped = new Map();
+  const addEntries = (heading, entries) => {
+    if (!entries.length) return;
+    if (!grouped.has(heading)) {
+      const section = { heading, entries: [] };
+      grouped.set(heading, section);
+      productInformation.push(section);
+    }
+    const section = grouped.get(heading);
+    for (const entry of entries) {
+      if (!section.entries.some(item => item.label === entry.label && item.value === entry.value)) {
+        section.entries.push(entry);
+      }
+    }
+  };
+
+  for (const table of document.querySelectorAll('#productDetails_feature_div table, #prodDetails table')) {
+    const accordion = table.closest('.a-expander-container');
+    const heading = text(accordion?.querySelector('.a-expander-prompt')?.textContent
+      || table.caption?.textContent
+      || table.previousElementSibling?.matches('h2, h3, h4') && table.previousElementSibling.textContent
+      || table.parentElement.previousElementSibling?.matches('h2, h3, h4') && table.parentElement.previousElementSibling.textContent)
+      || 'Product Information';
+    const entries = Array.from(table.rows).flatMap(row => {
+      const [key, data] = row.cells;
+      if (!data || row.cells.length !== 2 || data.tagName !== 'TD') return [];
+      const label = text(key.textContent);
+      const value = text(data.textContent);
+      return label && value ? [{ label, value }] : [];
+    });
+    addEntries(heading, entries);
+  }
+
+  const details = document.querySelector('#detailBullets_feature_div');
+  if (details) {
+    const entries = Array.from(details.querySelectorAll('li')).flatMap(item => {
+      const parts = [...(item.querySelector('.a-list-item')?.children ?? [])];
+      if (parts.length < 2) return [];
+      const label = text(parts[0].textContent).replace(/[\u200e\u200f:]+$/u, '').trim();
+      const value = text(parts.slice(1).map(part => part.textContent).join(' '));
+      return label && value ? [{ label, value }] : [];
+    });
+    addEntries('Product details', entries);
+  }
+
+  const images = new Set();
+  const gallery = document.querySelectorAll('#landingImage, #imgTagWrapperId img, #altImages li.item img');
+  for (const image of gallery) {
+    if (image.closest('.videoThumbnail, [data-action*="video" i]')) continue;
+    const raw = image.getAttribute('data-old-hires') || image.currentSrc || image.src;
+    if (!raw) continue;
+    try {
+      const url = new URL(raw);
+      if (url.protocol === 'https:' && /(^|\.)media-amazon\.com$/i.test(url.hostname) && url.pathname.startsWith('/images/I/')) {
+        const key = url.pathname.replace(/\._[^/]*_\.(?=[^.]+$)/, '.');
+        if (![...images].some(saved => new URL(saved).pathname.replace(/\._[^/]*_\.(?=[^.]+$)/, '.') === key)) images.add(url.href);
+      }
+    } catch {
+      // Ignore missing or invalid image URLs.
+    }
+  }
+
+  const mediaUrl = raw => {
+    if (!raw) return null;
+    try {
+      const url = new URL(raw, location.href);
+      return url.protocol === 'https:' && /(^|\.)(?:media-amazon\.com|ssl-images-amazon\.com|amazon\.co\.uk|amazon\.com)$/i.test(url.hostname)
+        ? url.href : null;
+    } catch {
+      return null;
+    }
+  };
+  const imageUrl = image => mediaUrl(image.getAttribute('data-old-hires') || image.getAttribute('data-src') || image.currentSrc || image.src);
+  const manufacturerContent = [];
+  for (const heading of document.querySelectorAll('#aplus_feature_div h2, #aplus_feature_div h3')) {
+    if (!/^from the manufacturer$/i.test(text(heading.textContent))) continue;
+    const parts = [];
+    for (let node = heading.nextElementSibling; node && !node.matches('h2, h3'); node = node.nextElementSibling) {
+      parts.push(node);
+    }
+    const body = parts.map(part => part.innerText?.trim()).filter(Boolean).join('\n').slice(0, 4000);
+    const references = [...new Set(parts.flatMap(part => [...part.querySelectorAll('img')].map(imageUrl)).filter(Boolean))];
+    if (body || references.length) manufacturerContent.push({ heading: text(heading.textContent), text: body || null, images: references });
+  }
+
+  const videoSection = document.querySelector('#ive-videos-for-this-product-widget_feature_div');
+  const videos = [];
+  const addVideo = (title, thumbnail, url) => {
+    if (!title && !thumbnail && !url) return;
+    if (!videos.some(item => item.title === title && item.thumbnail === thumbnail && item.url === url)) {
+      videos.push({ title, thumbnail, url });
+    }
+  };
+  if (videoSection) {
+    const heroTitle = videoSection.querySelector('[class*="vseProfileDescriptor_"]')?.getAttribute('aria-label');
+    for (const video of videoSection.querySelectorAll('video')) {
+      const labelledBy = video.getAttribute('aria-labelledby');
+      addVideo(
+        text(video.getAttribute('aria-label') || (labelledBy && document.getElementById(labelledBy)?.textContent) || video.title || heroTitle) || null,
+        mediaUrl(video.getAttribute('poster')),
+        mediaUrl(video.getAttribute('src') || video.querySelector('source')?.getAttribute('src')),
+      );
+    }
+    for (const entry of videoSection.querySelectorAll('a[href*="/vdp/"], a[href*="/live/video/"]')) {
+      addVideo(
+        text(entry.getAttribute('aria-label') || entry.innerText || entry.querySelector('img')?.alt) || null,
+        entry.querySelector('img') ? imageUrl(entry.querySelector('img')) : null,
+        mediaUrl(entry.getAttribute('href')),
+      );
+    }
+  }
+
+  return {
+    aboutThisItem: [...new Set(aboutThisItem)],
+    productDescription,
+    productInformation,
+    images: [...images],
+    pageAsin: document.querySelector('input#ASIN')?.value ?? null,
+    title: getText(document, '#productTitle'),
+    price,
+    availability,
+    soldBy,
+    dispatchedBy,
+    condition,
+    delivery,
+    voucher,
+    voucherPrice,
+    manufacturerContent,
+    videos,
+    rating: document.querySelector('#acrPopover .a-icon-alt')?.textContent.trim() ?? null,
+    ratingCount: getText(document, '#acrCustomerReviewText'),
+    selectedVariant,
+  };
+}

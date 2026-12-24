@@ -1,0 +1,19 @@
+{
+  "name": "amazon-uk-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/normalize.test.js test/search-pagination.test.js test/price-history.test.js test/local-worker.test.js",
+    "test:live": "node --test test/live.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright": "1.66.0",
+    "zod": "4.6.7"
+  }
+}

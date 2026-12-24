@@ -1,6 +1,8 @@
 # Amazon UK MCP
 
-Local Amazon UK search and product lookups, with price history when available. This is an unofficial project. See the [Amazon UK Conditions of Use](https://digprjsurvey.amazon.co.uk/csad/help/node/GLSBYFE9MGKKQXXM) before using automated access.
+Find the right product on Amazon UK without juggling tabs. Ask Claude to narrow down your options, compare prices and delivery estimates, or check price history to see whether today’s price is a good deal.
+
+This is an unofficial project. See the [Amazon UK Conditions of Use](https://digprjsurvey.amazon.co.uk/csad/help/node/GLSBYFE9MGKKQXXM) before using automated access.
 
 ## Instructions for the setup agent
 

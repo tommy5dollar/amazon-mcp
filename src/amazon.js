@@ -232,6 +232,125 @@ export class AmazonBrowser {
     });
   }
 
+  setBasketQuantity({ asin, lineId, quantity }, marketplace = defaultMarketplace) {
+    const basketUrl = marketplace.origin + BASKET_PATH;
+    return this.withPage(basketUrl, 'basket', async (page, _url, state) => {
+      const basket = await page.evaluate(readBasket);
+      if (state === 'ready' && !basket.items.length) {
+        throw new AmazonError('basket_unreadable', 'Amazon did not expose readable active basket items.');
+      }
+      const matching = basket.items.filter(item => lineId ? item.lineId === lineId : item.asin === asin);
+      if (matching.length > 1) {
+        throw new AmazonError('basket_item_ambiguous', 'More than one basket line matches. View the basket and use its lineId.');
+      }
+      const [item] = matching;
+      if (!item && quantity !== 0) throw new AmazonError('basket_item_not_found', 'The item is absent. Use Add to Basket to add it.');
+      const result = (previousQuantity, changed) => ({
+        marketplace: marketplace.domain, basketUrl, lineId: item?.lineId ?? lineId ?? null,
+        asin: item?.asin ?? asin ?? null, previousQuantity, quantity, changed,
+      });
+      if (!item || item.quantity === quantity) return result(item?.quantity ?? 0, false);
+      if (item.quantity === null) throw new AmazonError('basket_unreadable', 'The current quantity is unavailable.');
+
+      const rows = '#sc-active-cart .sc-list-item[data-asin]:not([data-removed="true"], [data-itemtype="saved"])';
+      const key = item.lineId ? JSON.stringify(item.lineId) : null;
+      const selector = key
+        ? rows + ':is([data-itemid=' + key + '], [data-item-id=' + key + ']):visible'
+        : rows + '[data-asin=' + JSON.stringify(item.asin) + ']:visible';
+      const row = page.locator(selector);
+      const unavailable = (message) => new AmazonError('quantity_unavailable', message);
+      const unverified = () => new AmazonError('basket_update_unverified', 'Amazon did not confirm the requested quantity. View the basket before retrying.');
+      const oneControl = async selector => {
+        if (await row.count() !== 1) throw unverified();
+        const handles = await row.locator(selector).elementHandles();
+        if (handles.length !== 1) throw unavailable('Amazon did not show one unambiguous control for this basket line.');
+        return handles[0];
+      };
+      const observed = async expected => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const opened = await this.openPage(page, basketUrl, 'basket');
+            const latest = await page.evaluate(readBasket);
+            if (opened.state === 'ready' && !latest.items.length) throw unverified();
+            const lines = latest.items.filter(line => item.lineId ? line.lineId === item.lineId : line.asin === item.asin);
+            if (lines.length > 1) throw unverified();
+            if ((lines[0]?.quantity ?? (lines.length ? null : 0)) === expected) return;
+          } catch (error) {
+            if (!(error instanceof AmazonError) || !['page_unrecognized', 'network_error', 'timeout'].includes(error.code)) {
+              throw unverified();
+            }
+          }
+          if (attempt < 2) await delay(1_000);
+        }
+        throw unverified();
+      };
+      const waitForRowUpdate = expected => page.waitForFunction(({ selector, expected }) => {
+        const visibleSelector = selector.replace(/:visible$/, '');
+        const row = document.querySelector(visibleSelector);
+        if (!row) return expected === 0;
+        const current = row.dataset.quantity
+          || row.querySelector('[data-a-selector="value"], .a-dropdown-prompt')?.textContent.trim();
+        return Number(current) === expected;
+      }, { selector, expected }, { timeout: 6_000 }).catch(() => {});
+      const clickAndConfirm = async (control, expected) => {
+        try {
+          await control.click({ timeout: 4_000 });
+        } catch {
+          throw unverified();
+        } finally {
+          await control.dispose().catch(() => {});
+        }
+        await waitForRowUpdate(expected);
+        await observed(expected);
+      };
+
+      if (quantity === 0) {
+        const remove = await oneControl(
+          'input[name^="submit.delete"]:visible:enabled, button[name^="submit.delete"]:visible:enabled, a[data-action="delete"]:visible, [data-action="delete"] a:visible',
+        );
+        await clickAndConfirm(remove, 0);
+        return result(item.quantity, true);
+      }
+
+      const dropdown = row.locator('select[name*="quantity" i]:visible:enabled');
+      if (await row.count() !== 1) throw unverified();
+      if (await dropdown.count() === 1) {
+        const control = await oneControl('select[name*="quantity" i]:visible:enabled');
+        try {
+          const options = await control.evaluate(select => Array.from(select.options).filter(option => !option.disabled).map(option => option.value));
+          if (!options.includes(String(quantity))) {
+            throw unavailable('Amazon does not offer that quantity in this basket line.');
+          }
+          await control.selectOption(String(quantity), { timeout: 4_000 }).catch(() => { throw unverified(); });
+        } finally {
+          await control.dispose().catch(() => {});
+        }
+        await waitForRowUpdate(quantity);
+        await observed(quantity);
+        return result(item.quantity, true);
+      }
+
+      const step = quantity > item.quantity ? 1 : -1;
+      const remaining = Math.abs(quantity - item.quantity);
+      if (remaining > 10) throw unavailable('Amazon only showed step controls for this line. Set this large quantity directly in the basket.');
+      const action = step > 0 ? 'increment' : 'decrement';
+      const label = step > 0 ? 'Increase quantity' : 'Decrease quantity';
+      const buttons = [
+        'button[data-a-selector=' + action + ']:visible:enabled',
+        'button[data-action=' + action + ']:visible:enabled',
+        'button[aria-label^="' + label + '" i]:visible:enabled',
+      ].join(', ');
+      for (let offset = 1; offset <= remaining; offset++) {
+        const button = await oneControl(buttons).catch(error => {
+          if (offset > 1) throw unverified();
+          throw error;
+        });
+        await clickAndConfirm(button, item.quantity + step * offset);
+      }
+      return result(item.quantity, true);
+    });
+  }
+
   addToBasket(asin, marketplace = defaultMarketplace, { quantity = 1, expectedPrice, expectedSoldBy } = {}) {
     const basketUrl = marketplace.origin + BASKET_PATH;
     const listingUrl = productUrl(asin, marketplace);

@@ -12,7 +12,7 @@ test('reads selected and unselected basket lines, excluding saved products', asy
     const page = await browser.newPage();
     await page.setContent([
       '<div id="sc-active-cart">',
-      '<div class="sc-list-item" data-asin="B0047BIWSK" data-itemtype="active" data-quantity="2">',
+      '<div class="sc-list-item" data-asin="B0047BIWSK" data-itemid="line-1" data-itemtype="active" data-quantity="2">',
       '<span class="sc-product-title">Coffee press</span><span class="sc-product-price">€23,99</span>',
       '<input type="checkbox" name="selected-first" checked></div>',
       '<div class="sc-list-item" data-asin="B0DNJBSMW6" data-itemtype="active">',
@@ -27,8 +27,8 @@ test('reads selected and unselected basket lines, excluding saved products', asy
     const basket = await page.evaluate(readBasket);
     assert.deepEqual(basket, {
       items: [
-        { asin: 'B0047BIWSK', title: 'Coffee press', quantity: 2, selected: true, price: '€23,99' },
-        { asin: 'B0DNJBSMW6', title: 'Coffee grinder', quantity: 3, selected: false, price: null },
+        { asin: 'B0047BIWSK', lineId: 'line-1', title: 'Coffee press', quantity: 2, selected: true, price: '€23,99' },
+        { asin: 'B0DNJBSMW6', lineId: null, title: 'Coffee grinder', quantity: 3, selected: false, price: null },
       ],
       subtotal: '€47,98',
     });

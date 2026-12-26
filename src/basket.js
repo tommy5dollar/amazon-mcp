@@ -20,8 +20,10 @@ export function readBasket() {
     const selection = card.querySelector('input[type="checkbox"][name*="select" i], input[type="checkbox"][data-action*="select" i]');
     const price = text(card, '.sc-product-price, [data-a-class="price"] .a-offscreen');
 
+    const lineId = card.dataset.itemid || card.dataset.itemId || '';
     return [{
       asin: card.dataset.asin,
+      lineId: /^[\w.:-]{1,200}$/.test(lineId) ? lineId : null,
       title,
       quantity: Number.isSafeInteger(numericQuantity) && numericQuantity > 0 ? numericQuantity : null,
       selected: selection?.checked ?? null,

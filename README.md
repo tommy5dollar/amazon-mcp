@@ -52,6 +52,8 @@ Ask Claude to show your Amazon basket to see the active items, quantities, and t
 
 To add an item, ask Claude to add a specific product and quantity to your basket. It checks the selected offer, declines a protection plan if Amazon offers a clear No option, and verifies the change in your basket.
 
+Ask Claude to set a basket item's quantity to a specific number, or ask it to remove the item. The quantity tool treats zero as removal.
+
 ## Stop or update
 
 Run `node src/server.js --stop` from the checkout to stop the worker. Reconnect Claude Code to start it again. After updating, this loads the new code. Chrome may ask for approval again.

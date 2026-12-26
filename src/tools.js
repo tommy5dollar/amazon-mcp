@@ -99,6 +99,7 @@ export function createServer(amazon, defaultMarketplace = configuredMarketplace(
       subtotal: price.nullable(),
       items: z.array(z.object({
         asin,
+        lineId: z.string().nullable(),
         title: z.string(),
         url: z.url(),
         quantity: z.number().int().positive().nullable(),
@@ -108,6 +109,31 @@ export function createServer(amazon, defaultMarketplace = configuredMarketplace(
     },
     annotations,
   }, ({ marketplace }) => resultOf(() => amazon.basket(marketplaces[marketplace] ?? defaultMarketplace)));
+
+  server.registerTool('amazon_set_basket_quantity', {
+    description: 'Set an existing Amazon basket line to an exact quantity. Set quantity to 0 to remove it. Use only when the user requests the change. Use the lineId from View Basket when the same ASIN appears more than once.',
+    inputSchema: {
+      asin: z.string().trim().toUpperCase().regex(ASIN).optional(),
+      lineId: z.string().regex(/^[\w.:-]+$/).max(200).optional(),
+      quantity: z.number().int().nonnegative(),
+      marketplace: marketplaceCode,
+    },
+    outputSchema: {
+      marketplace: marketplaceDomain,
+      basketUrl: z.url(),
+      lineId: z.string().nullable(),
+      asin: asin.nullable(),
+      previousQuantity: z.number().int().nonnegative(),
+      quantity: z.number().int().nonnegative(),
+      changed: z.boolean(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  }, (args) => resultOf(() => {
+    if (Boolean(args.asin) === Boolean(args.lineId)) {
+      throw new AmazonError('invalid_product', 'Provide either an ASIN or a basket lineId.');
+    }
+    return amazon.setBasketQuantity(args, marketplaces[args.marketplace] ?? defaultMarketplace);
+  }));
 
   server.registerTool('amazon_product_details', {
     description: 'Look up a public Amazon product by ASIN or product URL and read the selected offer, availability, and ratings.',

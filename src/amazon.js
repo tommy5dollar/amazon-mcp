@@ -103,49 +103,7 @@ export class AmazonBrowser {
           throw new AmazonError('challenge_required', 'Amazon still requires browser verification.');
         }
         this.verificationPending = false;
-        const response = await navigate(page, url, kind);
-        const status = response?.status();
-        if (status === 403 || status === 429) {
-          throw new AmazonError('access_restricted', 'Amazon restricted access to the page.');
-        }
-        if (status === 404 && kind === 'product') {
-          throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
-        }
-        if (status === 503) {
-          throw new AmazonError('service_unavailable', 'Amazon reported that the service was temporarily unavailable.');
-        }
-        if (status >= 400) {
-          throw new AmazonError('http_error', 'Amazon returned HTTP ' + status + '.');
-        }
-
-        let state;
-        try {
-          const handle = await page.waitForFunction(pageState, stateArgs, { timeout: 7_000 });
-          state = await handle.jsonValue();
-        } catch (error) {
-          if (error instanceof errors.TimeoutError) {
-            throw new AmazonError('page_unrecognized', 'Amazon returned a page without the expected content.');
-          }
-          throw error;
-        }
-        if (state === 'challenge') {
-          throw new AmazonError('challenge_required', 'Amazon requested browser verification.');
-        }
-        if (state === 'unavailable') {
-          throw new AmazonError('service_unavailable', 'Amazon reported that the service was temporarily unavailable.');
-        }
-        if (state === 'missing') {
-          throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
-        }
-        if (state === 'sign_in') {
-          throw new AmazonError('sign_in_required', 'Sign into Amazon in Chrome, then retry the basket tool.');
-        }
-        const finalUrl = new URL(page.url());
-        const expectedPath = kind === 'basket' ? finalUrl.pathname === BASKET_PATH || finalUrl.pathname === '/cart'
-          : kind === 'search' ? /^\/s\/?$/.test(finalUrl.pathname) : productAsinFromPath(finalUrl.pathname);
-        if (finalUrl.origin !== new URL(url).origin || !expectedPath) {
-          throw new AmazonError('unexpected_redirect', 'Amazon redirected away from the requested page type.');
-        }
+        const { finalUrl, state } = await this.openPage(page, url, kind);
         return await extract(page, finalUrl, state);
       } catch (error) {
         if (this.cdpEndpoint && error instanceof AmazonError && error.code === 'challenge_required') {
@@ -158,6 +116,54 @@ export class AmazonBrowser {
         if (!this.cdpEndpoint) await page.close().catch(() => {});
       }
     });
+  }
+
+  async openPage(page, url, kind) {
+    const stateArgs = { kind, searchCard: SEARCH_CARD };
+    const response = await navigate(page, url, kind);
+    const status = response?.status();
+    if (status === 403 || status === 429) {
+      throw new AmazonError('access_restricted', 'Amazon restricted access to the page.');
+    }
+    if (status === 404 && kind === 'product') {
+      throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
+    }
+    if (status === 503) {
+      throw new AmazonError('service_unavailable', 'Amazon reported that the service was temporarily unavailable.');
+    }
+    if (status >= 400) {
+      throw new AmazonError('http_error', 'Amazon returned HTTP ' + status + '.');
+    }
+
+    let state;
+    try {
+      const handle = await page.waitForFunction(pageState, stateArgs, { timeout: 7_000 });
+      state = await handle.jsonValue();
+    } catch (error) {
+      if (error instanceof errors.TimeoutError) {
+        throw new AmazonError('page_unrecognized', 'Amazon returned a page without the expected content.');
+      }
+      throw error;
+    }
+    if (state === 'challenge') {
+      throw new AmazonError('challenge_required', 'Amazon requested browser verification.');
+    }
+    if (state === 'unavailable') {
+      throw new AmazonError('service_unavailable', 'Amazon reported that the service was temporarily unavailable.');
+    }
+    if (state === 'missing') {
+      throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
+    }
+    if (state === 'sign_in') {
+      throw new AmazonError('sign_in_required', 'Sign into Amazon in Chrome, then retry the basket tool.');
+    }
+    const finalUrl = new URL(page.url());
+    const expectedPath = kind === 'basket' ? finalUrl.pathname === BASKET_PATH || finalUrl.pathname === '/cart'
+      : kind === 'search' ? /^\/s\/?$/.test(finalUrl.pathname) : productAsinFromPath(finalUrl.pathname);
+    if (finalUrl.origin !== new URL(url).origin || !expectedPath) {
+      throw new AmazonError('unexpected_redirect', 'Amazon redirected away from the requested page type.');
+    }
+    return { finalUrl, state };
   }
 
   search(query, { offset = 0, limit, marketplace = defaultMarketplace } = {}) {
@@ -222,6 +228,114 @@ export class AmazonBrowser {
         items,
         subtotal: basket.subtotal ? parsePrice(basket.subtotal, marketplace) : null,
       };
+    });
+  }
+
+  addToBasket(asin, marketplace = defaultMarketplace, { quantity = 1, expectedPrice, expectedSoldBy } = {}) {
+    const basketUrl = marketplace.origin + BASKET_PATH;
+    const listingUrl = productUrl(asin, marketplace);
+    const count = async (page, state) => {
+      if (state === 'empty') return 0;
+      const basket = await page.evaluate(readBasket);
+      if (!basket.items.length || basket.items.some(item => item.asin === asin && item.quantity === null)) {
+        throw new AmazonError('basket_unreadable', 'Amazon did not show enough basket data to verify the quantity.');
+      }
+      return basket.items.filter(item => item.asin === asin).reduce((total, item) => total + item.quantity, 0);
+    };
+
+    return this.withPage(basketUrl, 'basket', async (page, _url, state) => {
+      const before = await count(page, state);
+      const listing = await this.openPage(page, listingUrl, 'product');
+      const product = await page.evaluate(readProduct);
+      if (productAsinFromPath(listing.finalUrl.pathname) !== asin || (product.pageAsin && product.pageAsin !== asin)) {
+        throw new AmazonError('variant_changed', 'Amazon selected another variant. Check the listing before adding it.');
+      }
+      const price = product.price ? parsePrice(product.price, marketplace) : null;
+      if (price?.amount == null || !price.currency) {
+        throw new AmazonError('offer_unavailable', 'Amazon did not show a verifiable price for the selected offer.');
+      }
+      if (expectedPrice && (price.amount !== expectedPrice.amount || price.currency !== expectedPrice.currency)) {
+        throw new AmazonError('offer_changed', 'The selected offer price is now ' + price.display + '. Review it before adding.');
+      }
+      if (expectedSoldBy && product.soldBy?.trim().toLowerCase() !== expectedSoldBy.trim().toLowerCase()) {
+        throw new AmazonError('offer_changed', 'The selected seller differs from the one you expected.');
+      }
+
+      const buttons = await page.locator('#add-to-cart-button:visible').elementHandles();
+      if (buttons.length !== 1) {
+        throw new AmazonError('offer_unavailable', 'Amazon did not show one unambiguous Add to Basket button.');
+      }
+      const [button] = buttons;
+      const inspect = () => button.evaluate(element => {
+        const form = element.form;
+        const quantityControl = form?.elements.namedItem('quantity');
+        return form && {
+          action: element.hasAttribute('formaction') ? element.formAction : form.action,
+          submitName: element.getAttribute('name'),
+          method: element.hasAttribute('formmethod') ? element.formMethod : form.method,
+          asin: form.elements.namedItem('ASIN')?.value ?? form.elements.namedItem('ASIN.0')?.value,
+          quantity: quantityControl?.value ?? '1',
+          subscribe: Boolean(element.closest('[id^="snsAccordionRow"], [id*="subscribeAndSave" i]')),
+        };
+      });
+      const form = await inspect();
+      if (!form || form.asin !== asin || form.method.toLowerCase() !== 'post' || form.submitName !== 'submit.add-to-cart' || form.subscribe) {
+        throw new AmazonError('offer_unavailable', 'The Add to Basket form did not match this one-time offer.');
+      }
+      const action = new URL(form.action);
+      const basketAction = /^\/(?:cart\/add-to-cart|gp\/product\/handle-buy-box)(?:\/|$)/;
+      if (action.origin !== marketplace.origin || !basketAction.test(action.pathname)) {
+        throw new AmazonError('offer_unavailable', 'Amazon used an unrecognised basket form.');
+      }
+      if (Number(form.quantity) !== quantity) {
+        const handle = await button.evaluateHandle(element => {
+          const control = element.form?.elements.namedItem('quantity');
+          return control?.tagName === 'SELECT' ? control : null;
+        });
+        try {
+          const select = handle.asElement();
+          if (!select) throw new Error('No quantity dropdown.');
+          await select.selectOption(String(quantity), { timeout: 3_000 });
+        } catch {
+          throw new AmazonError('quantity_unavailable', 'Amazon does not offer that quantity on this listing.');
+        } finally {
+          await handle.dispose();
+        }
+      }
+      const confirmed = await inspect();
+      if (confirmed?.asin !== asin || confirmed.action !== form.action || confirmed.method !== form.method
+          || confirmed.submitName !== form.submitName || confirmed.subscribe || Number(confirmed.quantity) !== quantity) {
+        throw new AmazonError('offer_changed', 'Amazon changed the selected product, quantity or offer before it could be added.');
+      }
+
+      if (Number(form.quantity) !== quantity) {
+        const offer = await page.evaluate(readProduct);
+        const newPrice = offer.price ? parsePrice(offer.price, marketplace) : null;
+        if (newPrice?.amount !== price.amount || newPrice.currency !== price.currency
+            || (expectedSoldBy && offer.soldBy?.trim().toLowerCase() !== expectedSoldBy.trim().toLowerCase())) {
+          throw new AmazonError('offer_changed', 'Amazon changed the price or selected seller when the quantity changed.');
+        }
+      }
+
+      // Arm the response watcher first and click only once. A timeout can still mean Amazon received the click.
+      const submitted = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === 'POST' && url.origin === action.origin && basketAction.test(url.pathname);
+      }, { timeout: 10_000 }).catch(() => null);
+      await button.click({ timeout: 5_000 }).catch(() => {});
+      await submitted;
+
+      let after;
+      try {
+        const basket = await this.openPage(page, basketUrl, 'basket');
+        after = await count(page, basket.state);
+      } catch {
+        throw new AmazonError('basket_update_unverified', 'The add was attempted, but the basket could not be verified. View the basket before retrying.');
+      }
+      if (after !== before + quantity) {
+        throw new AmazonError('basket_update_unverified', 'The basket did not show the expected quantity change. View it before retrying.');
+      }
+      return { asin, title: product.title, marketplace: marketplace.domain, addedQuantity: quantity, basketQuantity: after, unitPrice: price, basketUrl };
     });
   }
 

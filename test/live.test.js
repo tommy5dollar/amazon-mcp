@@ -40,9 +40,9 @@ test('GB marketplace over MCP stdio', { timeout: 300_000 }, async t => {
   await client.connect(transport);
   t.after(() => client.close());
 
-  await t.test('exposes the three read-only Amazon tools', async () => {
+  await t.test('exposes the four Amazon tools', async () => {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map(tool => tool.name).sort(), ['amazon_product_details', 'amazon_search', 'amazon_view_basket']);
+    assert.deepEqual(tools.map(tool => tool.name).sort(), ['amazon_add_to_basket', 'amazon_product_details', 'amazon_search', 'amazon_view_basket']);
     for (const tool of tools) {
       assert.equal(tool.annotations.readOnlyHint, true);
       assert.ok(tool.outputSchema);

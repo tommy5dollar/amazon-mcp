@@ -36,6 +36,26 @@ async function resultOf(operation) {
   }
 }
 
+const productInput = {
+  asin: z.string().trim().toUpperCase().regex(ASIN).optional(),
+  url: z.url().optional().describe('Amazon product URL. Its hostname selects the marketplace.'),
+  marketplace: marketplaceCode,
+};
+
+function resolveProduct({ asin, url, marketplace }, defaultMarketplace) {
+  if (Boolean(asin) === Boolean(url)) {
+    throw new AmazonError('invalid_product', 'Provide either an ASIN or an Amazon product URL.');
+  }
+  if (url) {
+    const product = productFromUrl(url);
+    if (!product || (marketplace && marketplace !== product.marketplace.code)) {
+      throw new AmazonError('invalid_product', 'Use a product URL from a supported Amazon marketplace and matching country code.');
+    }
+    return product;
+  }
+  return { asin, marketplace: marketplaces[marketplace] ?? defaultMarketplace };
+}
+
 export function createServer(amazon, defaultMarketplace = configuredMarketplace()) {
   const server = new McpServer({ name: 'amazon-mcp', version: '1.0.0' });
 
@@ -91,11 +111,7 @@ export function createServer(amazon, defaultMarketplace = configuredMarketplace(
 
   server.registerTool('amazon_product_details', {
     description: 'Look up a public Amazon product by ASIN or product URL and read the selected offer, availability, and ratings.',
-    inputSchema: {
-      asin: z.string().trim().toUpperCase().regex(ASIN).optional(),
-      url: z.url().optional().describe('Amazon product URL. Its hostname selects the marketplace.'),
-      marketplace: marketplaceCode,
-    },
+    inputSchema: productInput,
     outputSchema: {
       ...product.shape,
       requestedAsin: asin,
@@ -137,18 +153,35 @@ export function createServer(amazon, defaultMarketplace = configuredMarketplace(
       }).optional(),
     },
     annotations,
-  }, ({ asin, url, marketplace }) => resultOf(() => {
-    if (Boolean(asin) === Boolean(url)) {
-      throw new AmazonError('invalid_product', 'Provide either an ASIN or an Amazon product URL.');
-    }
-    if (url) {
-      const product = productFromUrl(url);
-      if (!product || (marketplace && marketplace !== product.marketplace.code)) {
-        throw new AmazonError('invalid_product', 'Use a product URL from a supported Amazon marketplace and matching country code.');
-      }
-      return amazon.details(product.asin, product.marketplace);
-    }
-    return amazon.details(asin, marketplaces[marketplace] ?? defaultMarketplace);
+  }, (args) => resultOf(() => {
+    const product = resolveProduct(args, defaultMarketplace);
+    return amazon.details(product.asin, product.marketplace);
+  }));
+
+  server.registerTool('amazon_add_to_basket', {
+    description: 'Add the specified product quantity to the active Amazon basket after verifying the selected one-time offer. Use only when the user asks to add the item. If the user agreed to a price or seller, pass it as expectedPrice or expectedSoldBy. Check the basket before retrying an unverified result.',
+    inputSchema: {
+      ...productInput,
+      quantity: z.number().int().positive().default(1),
+      expectedPrice: price.pick({ amount: true, currency: true }).extend({
+        amount: z.number().nonnegative(),
+        currency: z.string().regex(/^[A-Z]{3}$/),
+      }).optional(),
+      expectedSoldBy: z.string().trim().min(1).optional(),
+    },
+    outputSchema: {
+      asin,
+      title: z.string(),
+      marketplace: marketplaceDomain,
+      addedQuantity: z.number().int().positive(),
+      basketQuantity: z.number().int().positive(),
+      unitPrice: price,
+      basketUrl: z.url(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  }, (args) => resultOf(() => {
+    const product = resolveProduct(args, defaultMarketplace);
+    return amazon.addToBasket(product.asin, product.marketplace, args);
   }));
 
   return server;

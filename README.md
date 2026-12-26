@@ -50,6 +50,8 @@ A product link uses the marketplace in its URL. Prices use the currency Amazon d
 
 Ask Claude to show your Amazon basket to see the active items, quantities, and the merchandise subtotal when Amazon displays it. Review the final delivered total in Amazon checkout before placing an order.
 
+To add an item, ask Claude to add a specific product and quantity to your basket. It checks the selected offer and verifies the change in your basket.
+
 ## Stop or update
 
 Run `node src/server.js --stop` from the checkout to stop the worker. Reconnect Claude Code to start it again. After updating, this loads the new code. Chrome may ask for approval again.

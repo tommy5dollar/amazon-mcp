@@ -21,4 +21,4 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: npm test
-      - run: node --test test/search-cards.test.js test/product-content.test.js test/basket.test.js test/add-to-basket.test.js test/basket-quantity.test.js
+      - run: node --test test/search-cards.test.js test/product-content.test.js test/basket.test.js test/add-to-basket.test.js test/basket-quantity.test.js test/orders.test.js

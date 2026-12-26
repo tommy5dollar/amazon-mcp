@@ -8,13 +8,20 @@ export function pageState({ kind, searchCard }) {
   if (/\b503\b.*(?:service unavailable|error)|^service unavailable|^toutes nos excuses$|^servicio no disponible$/i.test(document.title)) {
     return 'unavailable';
   }
+  if (kind === 'orders' || kind === 'order-detail') {
+    if (location.pathname === '/ap/signin' || document.querySelector('#ap_email, #ap_email_login, #ap_password')) return 'sign_in';
+    if (kind === 'order-detail' && document.querySelector('#orderDetails, #order-details, #orderDetailsPage, [data-component="orderDetails"]')) return 'ready';
+    if (kind === 'orders' && document.querySelector('.order-card, [data-component="orderCard"]')) return 'ready';
+    const list = document.querySelector('#ordersContainer, #order-history-container, #yourOrders, main, [role="main"]');
+    if (kind === 'orders' && list && /\b(?:no orders found|you have not placed any orders|we couldn.t find any orders|you haven.t placed any orders|aucune commande trouvée|keine bestellungen gefunden)\b/i.test(list.innerText)) return 'empty';
+  }
   if (kind === 'basket') {
     if (document.querySelector('#sc-active-cart .sc-list-item[data-asin]:not([data-asin=""], [data-removed="true"])')) return 'ready';
     if (document.querySelector('#sc-empty-cart')?.checkVisibility({ visibilityProperty: true })) return 'empty';
     const cart = document.querySelector('#sc-page-content');
     if (cart?.querySelector('#sc-active-cart')
         && /^\s*your (?:amazon )?(?:shopping )?(?:basket|cart) is empty[.!]?\s*$/im.test(cart.innerText)) return 'empty';
-    if (document.querySelector('#ap_email, #ap_password')) return 'sign_in';
+    if (location.pathname === '/ap/signin' || document.querySelector('#ap_email, #ap_email_login, #ap_password')) return 'sign_in';
   }
   if (kind === 'product' && document.querySelector('#productTitle')?.textContent.trim()) {
     return 'ready';

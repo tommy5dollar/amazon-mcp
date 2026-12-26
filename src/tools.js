@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { AmazonError } from './amazon.js';
 import { ASIN } from './normalize.js';
+import { ORDER_ID } from './orders.js';
 import { configuredMarketplace, marketplaceCodes, marketplaces, productFromUrl } from './marketplaces.js';
 
 const asin = z.string().regex(ASIN);
@@ -12,6 +13,27 @@ const price = z.object({
   amount: z.number().nonnegative().nullable(),
   currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
 });
+const orderId = z.string().trim().regex(ORDER_ID);
+const order = z.object({
+  orderId,
+  date: z.string().nullable(),
+  total: price.nullable(),
+  items: z.array(z.object({
+    title: z.string(),
+    asin: asin.nullable(),
+    url: z.url().nullable(),
+    quantity: z.number().int().positive().nullable(),
+    status: z.string().nullable(),
+  })),
+});
+const orderList = {
+  marketplace: marketplaceDomain,
+  offset: z.number().int().nonnegative(),
+  nextOffset: z.number().int().nonnegative().nullable(),
+  orders: z.array(order),
+};
+const orderOffset = z.number().int().nonnegative().default(0).describe('Pass nextOffset from the previous order page.');
+
 const observation = price.extend({ date: z.string().nullable() });
 const product = z.object({
   asin,
@@ -209,6 +231,31 @@ export function createServer(amazon, defaultMarketplace = configuredMarketplace(
     const product = resolveProduct(args, defaultMarketplace);
     return amazon.addToBasket(product.asin, product.marketplace, args);
   }));
+
+  server.registerTool('amazon_list_orders', {
+    description: 'Read past orders and their visible items from the signed-in Amazon session. Optionally choose a year. Shipment status can include cancelled or returned orders.',
+    inputSchema: { marketplace: marketplaceCode, year: z.number().int().min(1000).max(9999).optional(), offset: orderOffset },
+    outputSchema: orderList,
+    annotations,
+  }, ({ marketplace, year, offset }) => resultOf(() => amazon.orders({
+    year, offset,
+  }, marketplaces[marketplace] ?? defaultMarketplace)));
+
+  server.registerTool('amazon_search_orders', {
+    description: 'Search the signed-in Amazon order history for a product or order using Amazon’s own search.',
+    inputSchema: { marketplace: marketplaceCode, query: z.string().trim().min(1).max(200), offset: orderOffset },
+    outputSchema: orderList,
+    annotations,
+  }, ({ marketplace, query, offset }) => resultOf(() => amazon.orders({
+    query, offset,
+  }, marketplaces[marketplace] ?? defaultMarketplace)));
+
+  server.registerTool('amazon_order_details', {
+    description: 'Read the items and displayed totals for one exact order by its Amazon order number.',
+    inputSchema: { marketplace: marketplaceCode, orderId },
+    outputSchema: { ...order.shape, marketplace: marketplaceDomain },
+    annotations,
+  }, ({ marketplace, orderId }) => resultOf(() => amazon.orderDetails(orderId, marketplaces[marketplace] ?? defaultMarketplace)));
 
   return server;
 }

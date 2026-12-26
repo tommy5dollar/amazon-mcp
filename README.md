@@ -54,6 +54,10 @@ To add an item, ask Claude to add a specific product and quantity to your basket
 
 Ask Claude to set a basket item's quantity to a specific number, or ask it to remove the item. The quantity tool treats zero as removal.
 
+## Order history
+
+Ask Claude to show your past orders and what was in them, or to search your order history for a product. These tools read Your Orders in the signed-in Chrome profile. They return items, dates, displayed totals, and shipment status where available.
+
 ## Stop or update
 
 Run `node src/server.js --stop` from the checkout to stop the worker. Reconnect Claude Code to start it again. After updating, this loads the new code. Chrome may ask for approval again.

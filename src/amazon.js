@@ -1,9 +1,10 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, errors } from 'playwright';
 import { ASIN, parseDeliveryCharge, parsePrice, parseRating, parseRatingCount, productUrl, ratingCountSuffix } from './normalize.js';
-import { defaultMarketplace, ownedOrigins, productAsinFromPath } from './marketplaces.js';
+import { defaultMarketplace, ownedOrigins, productAsinFromPath, productFromUrl } from './marketplaces.js';
 import { BASKET_PATH, readBasket } from './basket.js';
 import { declineProtection } from './basket-protection.js';
+import { ORDERS_PATH, ORDER_DETAILS_PATH, isOrderPath, orderSearchForm, readOrdersPage } from './orders.js';
 import { lookupPriceHistory } from './price-history.js';
 import { SEARCH_CARD, pageState, readProduct, readSearchCards } from './page.js';
 
@@ -126,6 +127,9 @@ export class AmazonBrowser {
     if (status === 403 || status === 429) {
       throw new AmazonError('access_restricted', 'Amazon restricted access to the page.');
     }
+    if (status === 404 && kind === 'order-detail') {
+      throw new AmazonError('order_not_found', 'Amazon did not find this order on the requested marketplace.');
+    }
     if (status === 404 && kind === 'product') {
       throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
     }
@@ -156,11 +160,12 @@ export class AmazonBrowser {
       throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
     }
     if (state === 'sign_in') {
-      throw new AmazonError('sign_in_required', 'Sign into Amazon in Chrome, then retry the basket tool.');
+      throw new AmazonError('sign_in_required', 'Sign into Amazon in Chrome, then retry this tool.');
     }
     const finalUrl = new URL(page.url());
     const expectedPath = kind === 'basket' ? finalUrl.pathname === BASKET_PATH || finalUrl.pathname === '/cart'
-      : kind === 'search' ? /^\/s\/?$/.test(finalUrl.pathname) : productAsinFromPath(finalUrl.pathname);
+      : kind === 'orders' || kind === 'order-detail' ? isOrderPath(finalUrl.pathname, kind)
+        : kind === 'search' ? /^\/s\/?$/.test(finalUrl.pathname) : productAsinFromPath(finalUrl.pathname);
     if (finalUrl.origin !== new URL(url).origin || !expectedPath) {
       throw new AmazonError('unexpected_redirect', 'Amazon redirected away from the requested page type.');
     }
@@ -209,6 +214,67 @@ export class AmazonBrowser {
         products: products.slice(offset, end),
       };
     });
+  }
+
+  orders({ year, query, offset = 0 } = {}, marketplace = defaultMarketplace) {
+    const url = new URL(ORDERS_PATH, marketplace.origin);
+    if (!query) {
+      if (year !== undefined) url.searchParams.set('timeFilter', 'year-' + year);
+      if (offset) url.searchParams.set('startIndex', String(offset));
+    }
+    return this.withPage(url.href, 'orders', async (page, _finalUrl, state) => {
+      if (query) {
+        const form = await page.evaluate(orderSearchForm);
+        const action = form?.action ? new URL(form.action) : null;
+        if (!action || action.origin !== marketplace.origin || !isOrderPath(action.pathname, 'orders')
+            || form.method !== 'get' || !['search', 'searchTerm'].includes(form.name)) {
+          throw new AmazonError('order_search_unavailable', 'Amazon did not show a recognised order search form.');
+        }
+        action.searchParams.set(form.name, query);
+        if (offset) action.searchParams.set('startIndex', String(offset));
+        ({ state } = await this.openPage(page, action.href, 'orders'));
+      }
+      const data = await page.evaluate(readOrdersPage, { detail: false });
+      if (state === 'ready' && !data.orders.length) {
+        throw new AmazonError('orders_unreadable', 'Amazon showed order cards without readable order numbers.');
+      }
+      const next = data.nextUrl ? new URL(data.nextUrl) : null;
+      const nextIndex = Number(next?.searchParams.get('startIndex'));
+      const nextOffset = next?.origin === marketplace.origin && isOrderPath(next.pathname, 'orders')
+        && Number.isSafeInteger(nextIndex) && nextIndex > offset ? nextIndex : null;
+      return {
+        marketplace: marketplace.domain,
+        offset,
+        nextOffset,
+        orders: data.orders.map(order => this.orderSummary(order, marketplace)),
+      };
+    });
+  }
+
+  orderDetails(orderId, marketplace = defaultMarketplace) {
+    const url = new URL(ORDER_DETAILS_PATH, marketplace.origin);
+    url.searchParams.set('orderID', orderId);
+    return this.withPage(url.href, 'order-detail', async (page, finalUrl) => {
+      const data = await page.evaluate(readOrdersPage, { detail: true });
+      const order = data.orders.find(item => item.orderId === orderId);
+      if (finalUrl.searchParams.get('orderID') !== orderId || !order || !order.items.length) {
+        throw new AmazonError('order_unreadable', 'Amazon did not expose items for that exact order in this layout.');
+      }
+      return { marketplace: marketplace.domain, ...this.orderSummary(order, marketplace) };
+    });
+  }
+
+  orderSummary(order, marketplace) {
+    return {
+      orderId: order.orderId,
+      date: order.date,
+      total: order.total ? parsePrice(order.total, marketplace) : null,
+      items: order.items.map(({ href, ...item }) => {
+        const product = href && productFromUrl(href);
+        const asin = product?.marketplace === marketplace ? product.asin : null;
+        return { ...item, asin, url: asin ? productUrl(asin, marketplace) : null };
+      }),
+    };
   }
 
   basket(marketplace = defaultMarketplace) {

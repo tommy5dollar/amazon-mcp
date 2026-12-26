@@ -69,3 +69,57 @@ test('adds the requested quantity once and verifies the basket, without entering
     await amazon.close();
   }
 });
+
+test('declines protection once, then verifies the item without accepting coverage', async () => {
+  const amazon = new AmazonBrowser({ cdpEndpoint: null });
+  try {
+    await amazon.connect();
+    const decisions = [];
+    let count = 0;
+    let ambiguous = false;
+    let adds = 0;
+    const decisionUrl = marketplace.origin + '/test-protection-decision';
+    const html = (route, body) => route.fulfill({ contentType: 'text/html; charset=utf-8', body });
+    await amazon.context.route('**/*', route => route.abort());
+    await amazon.context.route(basket, route => html(route,
+      count ? '<div id="sc-active-cart"><div class="sc-list-item" data-asin="' + asin + '" data-quantity="' + count
+        + '"><span class="sc-product-title">Coffee press</span></div></div>'
+        : '<div id="sc-active-cart"><div id="sc-empty-cart">Your basket is empty.</div></div>',
+    ));
+    await amazon.context.route(listing, route => html(route,
+      '<h1 id="productTitle">Coffee press</h1><div id="corePrice_feature_div">'
+      + '<span class="a-price"><span class="a-offscreen">£25.00</span></span></div>'
+      + '<form method="post" action="' + post + '"><input type="hidden" id="ASIN" name="ASIN" value="' + asin
+      + '"><input type="submit" id="add-to-cart-button" name="submit.add-to-cart" value="Add to Basket"></form>',
+    ));
+    await amazon.context.route(post, route => {
+      adds++;
+      return html(route,
+        '<div role="dialog"><h2>Unrelated invitation</h2><button type="button" onclick="throw Error()">No thanks</button></div>'
+        + '<div role="dialog" aria-label="Add protection"><h2>Protect your purchase</h2><form method="post" action="' + decisionUrl
+        + '"><button name="coverage" value="accept">Add protection</button>'
+        + (ambiguous ? '<button name="coverage" value="decline">No</button><button name="coverage" value="decline-alt">No thanks</button>'
+          : '<button name="coverage" value="decline">No, thanks</button>')
+        + '</form></div>',
+      );
+    });
+    await amazon.context.route(decisionUrl, route => {
+      const decision = new URLSearchParams(route.request().postData()).get('coverage');
+      decisions.push(decision);
+      if (decision === 'decline') count++;
+      return html(route, '<h1>Added to Basket</h1>');
+    });
+
+    const added = await amazon.addToBasket(asin, marketplace);
+    assert.equal(added.basketQuantity, 1);
+    assert.deepEqual(decisions, ['decline']);
+    assert.equal(adds, 1);
+
+    ambiguous = true;
+    await assert.rejects(amazon.addToBasket(asin, marketplace), { code: 'protection_prompt_unresolved' });
+    assert.deepEqual(decisions, ['decline']);
+    assert.equal(adds, 2);
+  } finally {
+    await amazon.close();
+  }
+});

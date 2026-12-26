@@ -3,6 +3,7 @@ import { chromium, errors } from 'playwright';
 import { ASIN, parseDeliveryCharge, parsePrice, parseRating, parseRatingCount, productUrl, ratingCountSuffix } from './normalize.js';
 import { defaultMarketplace, ownedOrigins, productAsinFromPath } from './marketplaces.js';
 import { BASKET_PATH, readBasket } from './basket.js';
+import { declineProtection } from './basket-protection.js';
 import { lookupPriceHistory } from './price-history.js';
 import { SEARCH_CARD, pageState, readProduct, readSearchCards } from './page.js';
 
@@ -324,6 +325,10 @@ export class AmazonBrowser {
       }, { timeout: 10_000 }).catch(() => null);
       await button.click({ timeout: 5_000 }).catch(() => {});
       await submitted;
+
+      if (await declineProtection(page, marketplace.origin) === 'unresolved') {
+        throw new AmazonError('protection_prompt_unresolved', 'Amazon showed a protection plan without a clear No option. Review the open tab and basket before retrying.');
+      }
 
       let after;
       const expectedQuantity = before + quantity;

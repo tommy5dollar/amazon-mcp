@@ -9,7 +9,7 @@ export function pageState({ kind, searchCard }) {
     return 'unavailable';
   }
   if (kind === 'basket') {
-    if (document.querySelector('#sc-active-cart .sc-list-item[data-asin]:not([data-asin=""])')) return 'ready';
+    if (document.querySelector('#sc-active-cart .sc-list-item[data-asin]:not([data-asin=""], [data-removed="true"])')) return 'ready';
     if (document.querySelector('#sc-empty-cart')?.checkVisibility({ visibilityProperty: true })) return 'empty';
     if (document.querySelector('#ap_email, #ap_password')) return 'sign_in';
   }

@@ -19,6 +19,7 @@ test('reads selected and unselected basket lines, excluding saved products', asy
       '<span class="sc-product-title">Coffee grinder</span>',
       '<select name="quantity"><option selected value="3">3</option></select><input type="checkbox" name="selected-second"></div>',
       '<div class="sc-list-item" data-asin="B079D9B82W" data-itemtype="saved"><span class="sc-product-title">Saved</span></div>',
+      '<div class="sc-list-item" data-asin="B079D9B82W" data-itemtype="active" data-removed="true"><span class="sc-product-title">Removed</span></div>',
       '<div id="sc-subtotal-amount-activecart">€47,98</div></div>',
       '<div id="sc-saved-cart"><div class="sc-list-item" data-asin="B0C6KVJ9C3"><span class="sc-product-title">Saved elsewhere</span></div></div>',
     ].join(''));

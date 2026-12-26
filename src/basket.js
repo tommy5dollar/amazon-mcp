@@ -4,7 +4,7 @@ export function readBasket() {
   const clean = value => (value ?? '').replace(/\s+/g, ' ').trim();
   const text = (root, selector) => clean(root.querySelector(selector)?.innerText);
   const active = document.querySelector('#sc-active-cart');
-  const cards = active?.querySelectorAll('.sc-list-item[data-asin]:not([data-asin=""])') ?? [];
+  const cards = active?.querySelectorAll('.sc-list-item[data-asin]:not([data-asin=""], [data-removed="true"])') ?? [];
 
   const items = Array.from(cards).flatMap(card => {
     if (card.dataset.itemtype && card.dataset.itemtype !== 'active') return [];

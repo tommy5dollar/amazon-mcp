@@ -326,13 +326,22 @@ export class AmazonBrowser {
       await submitted;
 
       let after;
-      try {
-        const basket = await this.openPage(page, basketUrl, 'basket');
-        after = await count(page, basket.state);
-      } catch {
-        throw new AmazonError('basket_update_unverified', 'The add was attempted, but the basket could not be verified. View the basket before retrying.');
+      const expectedQuantity = before + quantity;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const basket = await this.openPage(page, basketUrl, 'basket');
+          after = await count(page, basket.state);
+          if (after >= expectedQuantity) break;
+        } catch (error) {
+          const transient = error instanceof AmazonError &&
+            ['page_unrecognized', 'service_unavailable', 'basket_unreadable', 'timeout', 'network_error'].includes(error.code);
+          if (!transient || attempt === 2) {
+            throw new AmazonError('basket_update_unverified', 'The add was attempted, but the basket could not be verified. View the basket before retrying.');
+          }
+        }
+        if (attempt < 2) await delay(1_000);
       }
-      if (after !== before + quantity) {
+      if (after !== expectedQuantity) {
         throw new AmazonError('basket_update_unverified', 'The basket did not show the expected quantity change. View it before retrying.');
       }
       return { asin, title: product.title, marketplace: marketplace.domain, addedQuantity: quantity, basketQuantity: after, unitPrice: price, basketUrl };

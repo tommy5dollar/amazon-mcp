@@ -46,6 +46,19 @@ test('reads selected and unselected basket lines, excluding saved products', asy
     await page.setContent('<div id="sc-active-cart"><div id="sc-empty-cart">Your basket is empty.</div></div>');
     assert.equal(await page.evaluate(pageState, { kind: 'basket' }), 'empty');
     assert.deepEqual(await page.evaluate(readBasket), { items: [], subtotal: null });
+
+    // Signed-in baskets can have a hidden active form alongside the saved-for-later list.
+    await page.setContent([
+      '<main id="sc-page-content"><h2>Your Amazon Basket is empty.</h2>',
+      '<div id="sc-active-cart"><form id="activeCartViewForm" hidden></form></div>',
+      '<div id="sc-saved-cart"><div class="sc-list-item" data-asin="B0047BIWSK" data-itemtype="saved">',
+      '<span class="sc-product-title">Saved item</span></div></div></main>',
+    ].join(''));
+    assert.equal(await page.evaluate(pageState, { kind: 'basket' }), 'empty');
+    assert.deepEqual(await page.evaluate(readBasket), { items: [], subtotal: null });
+
+    await page.setContent('<main id="sc-page-content"><p>Your basket is empty.</p></main>');
+    assert.equal(await page.evaluate(pageState, { kind: 'basket' }), null);
   } finally {
     await browser.close();
   }

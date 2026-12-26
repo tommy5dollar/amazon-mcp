@@ -11,6 +11,9 @@ export function pageState({ kind, searchCard }) {
   if (kind === 'basket') {
     if (document.querySelector('#sc-active-cart .sc-list-item[data-asin]:not([data-asin=""], [data-removed="true"])')) return 'ready';
     if (document.querySelector('#sc-empty-cart')?.checkVisibility({ visibilityProperty: true })) return 'empty';
+    const cart = document.querySelector('#sc-page-content');
+    if (cart?.querySelector('#sc-active-cart')
+        && /^\s*your (?:amazon )?(?:shopping )?(?:basket|cart) is empty[.!]?\s*$/im.test(cart.innerText)) return 'empty';
     if (document.querySelector('#ap_email, #ap_password')) return 'sign_in';
   }
   if (kind === 'product' && document.querySelector('#productTitle')?.textContent.trim()) {

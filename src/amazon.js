@@ -227,7 +227,13 @@ export class AmazonBrowser {
 
   details(requestedAsin, marketplace = defaultMarketplace) {
     return this.withPage(productUrl(requestedAsin, marketplace), 'product', async (page, finalUrl) => {
-      const product = await page.evaluate(readProduct);
+      let product = await page.evaluate(readProduct);
+      if (!product.images?.length && typeof page.locator === 'function') {
+        const loaded = await page.locator(
+          '#landingImage[src*="/images/I/"], #landingImage[data-a-dynamic-image], #main-image-container img[src*="/images/I/"], #altImages img[src*="/images/I/"], #ebooksImgBlkFront[src*="/images/I/"]',
+        ).first().waitFor({ state: 'attached', timeout: 2_000 }).then(() => true, () => false);
+        if (loaded) product = await page.evaluate(readProduct);
+      }
       const pathAsin = productAsinFromPath(finalUrl.pathname);
       const asin = ASIN.test(product.pageAsin) ? product.pageAsin : pathAsin;
       if (!asin || !product.title) {

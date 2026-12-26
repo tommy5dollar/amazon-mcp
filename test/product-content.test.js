@@ -20,7 +20,8 @@ test('reads arbitrary product groups, stable text sections and main gallery link
       '<div id="detailBullets_feature_div"><ul><li><span class="a-list-item"><span>Publisher :</span><span>Example Press</span></span></li></ul></div>',
       '<div id="imgTagWrapperId"><img id="landingImage" src="https://m.media-amazon.com/images/I/main._AC_SL1000_.jpg"></div>',
       '<div id="altImages"><ul><li class="item"><img src="https://m.media-amazon.com/images/I/main._AC_US40_.jpg"></li>',
-      '<li class="item"><img src="https://m.media-amazon.com/images/I/side._AC_US40_.jpg"></li></ul></div>',
+      '<li class="item"><img src="https://m.media-amazon.com/images/I/side._AC_US40_.jpg"></li><li class="item videoThumbnail"><img src="https://m.media-amazon.com/images/I/video.jpg"></li></ul></div>',
+      '<div id="main-image-container"><ul><li class="image"><img data-a-dynamic-image=\'{"https://images-eu.ssl-images-amazon.com/images/I/detail._SX300_.jpg":[300,300],"https://images-eu.ssl-images-amazon.com/images/I/detail._SX900_.jpg":[900,900]}\'></li></ul></div>',
       '<div id="aplus_feature_div"><img src="https://m.media-amazon.com/images/I/manufacturer.jpg"></div>',
     ].join(''));
     const product = await page.evaluate(readProduct);
@@ -33,7 +34,8 @@ test('reads arbitrary product groups, stable text sections and main gallery link
     ]);
     assert.deepEqual(product.images, [
       'https://m.media-amazon.com/images/I/main._AC_SL1000_.jpg',
-      'https://m.media-amazon.com/images/I/side._AC_US40_.jpg',
+      'https://images-eu.ssl-images-amazon.com/images/I/detail._SX900_.jpg',
+      'https://m.media-amazon.com/images/I/side.jpg',
     ]);
   } finally {
     await browser.close();

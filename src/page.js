@@ -237,21 +237,43 @@ export function readProduct() {
     addEntries('Product details', entries);
   }
 
-  const images = new Set();
-  const gallery = document.querySelectorAll('#landingImage, #imgTagWrapperId img, #altImages li.item img');
-  for (const image of gallery) {
-    if (image.closest('.videoThumbnail, [data-action*="video" i]')) continue;
-    const raw = image.getAttribute('data-old-hires') || image.currentSrc || image.src;
-    if (!raw) continue;
+  const galleryPhotos = new Map();
+  const gallery = [
+    ...document.querySelectorAll('img#landingImage, #imgTagWrapperId img, img#main-image, img#imgBlkFront, img#ebooksImgBlkFront'),
+    ...document.querySelectorAll('#main-image-container li.image img, #imageBlock li.image img'),
+    ...document.querySelectorAll('#altImages li.item img'),
+  ];
+  const addPhoto = (raw, rank, thumbnail = false) => {
+    if (!raw) return;
     try {
-      const url = new URL(raw);
-      if (url.protocol === 'https:' && /(^|\.)media-amazon\.com$/i.test(url.hostname) && url.pathname.startsWith('/images/I/')) {
-        const key = url.pathname.replace(/\._[^/]*_\.(?=[^.]+$)/, '.');
-        if (![...images].some(saved => new URL(saved).pathname.replace(/\._[^/]*_\.(?=[^.]+$)/, '.') === key)) images.add(url.href);
+      const url = new URL(raw, location.href);
+      if (url.protocol !== 'https:' || !/(^|\.)(?:media-amazon\.com|ssl-images-amazon\.com)$/i.test(url.hostname)
+          || !/^\/images\/I\/[^/]+\.(?:jpe?g|png|webp)$/i.test(url.pathname)) return;
+      url.search = '';
+      url.hash = '';
+      const key = url.pathname.replace(/\._[^/]*_\.(?=[^.]+$)/, '.');
+      if (thumbnail && /_(?:US|SX|SY)\d{1,3}(?:_|[.,])/i.test(url.pathname)) url.pathname = key;
+      if (!galleryPhotos.has(key) || galleryPhotos.get(key).rank < rank) {
+        galleryPhotos.set(key, { url: url.href, rank });
       }
     } catch {
-      // Ignore missing or invalid image URLs.
+      // Ignore missing or invalid image references.
     }
+  };
+  for (const image of gallery) {
+    if (image.closest('.videoThumbnail, [class*="variant-VIDEO" i], [data-action*="video" i]')) continue;
+    const thumbnail = Boolean(image.closest('#altImages'));
+    addPhoto(image.getAttribute('data-old-hires'), 1_000_000_000);
+    try {
+      const variants = JSON.parse(image.getAttribute('data-a-dynamic-image') ?? '{}');
+      for (const [url, size] of Object.entries(variants ?? {})) {
+        const area = Array.isArray(size) ? Number(size[0]) * Number(size[1]) : 0;
+        if (Number.isFinite(area) && area > 0) addPhoto(url, area);
+      }
+    } catch {
+      // A malformed dynamic-image attribute should not hide the other photo sources.
+    }
+    addPhoto(image.getAttribute('data-src') || image.currentSrc || image.src, thumbnail ? 1 : 10_000, thumbnail);
   }
 
   const mediaUrl = raw => {
@@ -308,7 +330,7 @@ export function readProduct() {
     aboutThisItem: [...new Set(aboutThisItem)],
     productDescription,
     productInformation,
-    images: [...images],
+    images: [...galleryPhotos.values()].map(photo => photo.url),
     pageAsin: document.querySelector('input#ASIN')?.value ?? null,
     title: getText(document, '#productTitle'),
     price,

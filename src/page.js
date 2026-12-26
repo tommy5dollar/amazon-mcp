@@ -8,6 +8,11 @@ export function pageState({ kind, searchCard }) {
   if (/\b503\b.*(?:service unavailable|error)|^service unavailable|^toutes nos excuses$|^servicio no disponible$/i.test(document.title)) {
     return 'unavailable';
   }
+  if (kind === 'basket') {
+    if (document.querySelector('#sc-active-cart .sc-list-item[data-asin]:not([data-asin=""])')) return 'ready';
+    if (document.querySelector('#sc-empty-cart')?.checkVisibility({ visibilityProperty: true })) return 'empty';
+    if (document.querySelector('#ap_email, #ap_password')) return 'sign_in';
+  }
   if (kind === 'product' && document.querySelector('#productTitle')?.textContent.trim()) {
     return 'ready';
   }

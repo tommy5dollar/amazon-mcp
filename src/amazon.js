@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, errors } from 'playwright';
 import { ASIN, parseDeliveryCharge, parsePrice, parseRating, parseRatingCount, productUrl, ratingCountSuffix } from './normalize.js';
 import { defaultMarketplace, ownedOrigins, productAsinFromPath } from './marketplaces.js';
+import { BASKET_PATH, readBasket } from './basket.js';
 import { lookupPriceHistory } from './price-history.js';
 import { SEARCH_CARD, pageState, readProduct, readSearchCards } from './page.js';
 
@@ -136,8 +137,12 @@ export class AmazonBrowser {
         if (state === 'missing') {
           throw new AmazonError('product_not_found', 'Amazon did not find this ASIN.');
         }
+        if (state === 'sign_in') {
+          throw new AmazonError('sign_in_required', 'Sign into Amazon in Chrome, then retry the basket tool.');
+        }
         const finalUrl = new URL(page.url());
-        const expectedPath = kind === 'search' ? /^\/s\/?$/.test(finalUrl.pathname) : productAsinFromPath(finalUrl.pathname);
+        const expectedPath = kind === 'basket' ? finalUrl.pathname === BASKET_PATH || finalUrl.pathname === '/cart'
+          : kind === 'search' ? /^\/s\/?$/.test(finalUrl.pathname) : productAsinFromPath(finalUrl.pathname);
         if (finalUrl.origin !== new URL(url).origin || !expectedPath) {
           throw new AmazonError('unexpected_redirect', 'Amazon redirected away from the requested page type.');
         }
@@ -195,6 +200,27 @@ export class AmazonBrowser {
         total: products.length,
         nextOffset: end < products.length ? end : null,
         products: products.slice(offset, end),
+      };
+    });
+  }
+
+  basket(marketplace = defaultMarketplace) {
+    const url = marketplace.origin + BASKET_PATH;
+    return this.withPage(url, 'basket', async (page, _finalUrl, state) => {
+      const basket = await page.evaluate(readBasket);
+      const items = basket.items.filter(item => ASIN.test(item.asin)).map(item => ({
+        ...item,
+        url: productUrl(item.asin, marketplace),
+        price: item.price ? parsePrice(item.price, marketplace) : null,
+      }));
+      if (state === 'ready' && !items.length) {
+        throw new AmazonError('page_unrecognized', 'Amazon did not expose readable items in the active basket.');
+      }
+      return {
+        marketplace: marketplace.domain,
+        url,
+        items,
+        subtotal: basket.subtotal ? parsePrice(basket.subtotal, marketplace) : null,
       };
     });
   }

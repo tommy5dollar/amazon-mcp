@@ -70,6 +70,25 @@ export function createServer(amazon, defaultMarketplace = configuredMarketplace(
     offset, limit, marketplace: marketplaces[marketplace] ?? defaultMarketplace,
   })));
 
+  server.registerTool('amazon_view_basket', {
+    description: 'View the active Amazon shopping basket in this Chrome session. Returns products, quantities, and the displayed basket subtotal. The final delivered total is shown at checkout.',
+    inputSchema: { marketplace: marketplaceCode },
+    outputSchema: {
+      marketplace: marketplaceDomain,
+      url: z.url(),
+      subtotal: price.nullable(),
+      items: z.array(z.object({
+        asin,
+        title: z.string(),
+        url: z.url(),
+        quantity: z.number().int().positive().nullable(),
+        selected: z.boolean().nullable(),
+        price: price.nullable(),
+      })),
+    },
+    annotations,
+  }, ({ marketplace }) => resultOf(() => amazon.basket(marketplaces[marketplace] ?? defaultMarketplace)));
+
   server.registerTool('amazon_product_details', {
     description: 'Look up a public Amazon product by ASIN or product URL and read the selected offer, availability, and ratings.',
     inputSchema: {
